@@ -10,10 +10,10 @@ npx skills add henryzhuhr/agents --list
 
 ## 技能列表
 
-### 🐹 go-gin-layout
+### 🐹 go-skeleton
 
-[`SKILL.md`](./skills/go-gin-layout/SKILL.md)：规划、创建和审查 Go/Gin 后端目录结构，按层组织，Model 与 Repository 按同一业务边界划分，明确可选基础设施与 pytest 端到端 HTTP 测试的组织，附项目代码示例。
+[go-skeleton](./skills/go-skeleton/SKILL.md) 用于规划、创建和审查 Go 项目骨架，覆盖命令行工具、Worker、RESTful API、其他 HTTP 服务、gRPC 和单仓库多服务。附带可运行的 Gin + gRPC 示例。
 
 ```bash
-npx skills add henryzhuhr/agents --copy --agent claude-code -y --skill go-gin-layout
+npx skills add henryzhuhr/agents --copy --agent claude-code -y --skill go-skeleton
 ```
