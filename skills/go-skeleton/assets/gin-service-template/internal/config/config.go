@@ -2,7 +2,9 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -20,6 +22,8 @@ const defaultPath = "configs/config.yaml"
 // 再按业务拆分子结构（如 OrderConfig），不要新增汇总的 BusinessConfig。
 type Config struct {
 	HTTP     HTTPConfig  `yaml:"http"`
+	GRPC     GRPCConfig  `yaml:"grpc"`
+	User     UserConfig  `yaml:"user"`
 	Infra    InfraConfig `yaml:"infra"`
 	LogLevel LogLevel    `yaml:"log_level"`
 }
@@ -28,9 +32,45 @@ type HTTPConfig struct {
 	Addr string `yaml:"addr"`
 }
 
+type GRPCConfig struct {
+	Addr string `yaml:"addr"`
+}
+
+// UserConfig 定义用户业务的运行选项。
+type UserConfig struct {
+	CacheEnabled bool `yaml:"cache_enabled"`
+}
+
 // InfraConfig 汇集外部基础设施配置；MySQL 之外的能力按需增加子段。
 type InfraConfig struct {
-	MySQL MySQLConfig `yaml:"mysql"`
+	MySQL    MySQLConfig     `yaml:"mysql"`
+	Redis    *RedisConfig    `yaml:"redis"`
+	Kafka    *KafkaConfig    `yaml:"kafka"`
+	RabbitMQ *RabbitMQConfig `yaml:"rabbitmq"`
+}
+
+type RedisConfig struct {
+	Mode             string   `yaml:"mode"`
+	URL              string   `yaml:"url"`
+	Addrs            []string `yaml:"addrs"`
+	MasterName       string   `yaml:"master_name"`
+	Username         string   `yaml:"username"`
+	Password         string   `yaml:"password"`
+	SentinelUsername string   `yaml:"sentinel_username"`
+	SentinelPassword string   `yaml:"sentinel_password"`
+	DB               int      `yaml:"db"`
+	PingTimeout      Duration `yaml:"ping_timeout"`
+}
+
+type KafkaConfig struct {
+	Brokers     []string `yaml:"brokers"`
+	PingTimeout Duration `yaml:"ping_timeout"`
+}
+
+type RabbitMQConfig struct {
+	URL            string   `yaml:"url"`
+	URLs           []string `yaml:"urls"`
+	ConnectTimeout Duration `yaml:"connect_timeout"`
 }
 
 // MySQLConfig 保存连接参数和连接池配置；DSN 由 infra/database 统一构造。
@@ -59,16 +99,18 @@ func (l *LogLevel) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&raw); err != nil {
 		return err
 	}
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "debug":
+		*l = LogLevel(slog.LevelDebug)
+	case "", "info":
 		*l = LogLevel(slog.LevelInfo)
-		return nil
+	case "warn":
+		*l = LogLevel(slog.LevelWarn)
+	case "error":
+		*l = LogLevel(slog.LevelError)
+	default:
+		return fmt.Errorf("log_level must be debug, info, warn or error")
 	}
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(raw)); err != nil {
-		return err
-	}
-	*l = LogLevel(level)
 	return nil
 }
 
@@ -84,9 +126,12 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 		*d = 0
 		return nil
 	}
-	parsed, err := time.ParseDuration(raw)
+	parsed, err := time.ParseDuration(strings.TrimSpace(raw))
 	if err != nil {
 		return err
+	}
+	if parsed < 0 {
+		return fmt.Errorf("duration must not be negative at line %d", node.Line)
 	}
 	*d = Duration(parsed)
 	return nil
@@ -97,7 +142,8 @@ func Load() (Config, error) {
 	if path == "" {
 		path = defaultPath
 	}
-	raw, err := os.ReadFile(path)
+	// CONFIG_FILE 是部署方选择的配置文件路径。
+	raw, err := os.ReadFile(path) // #nosec G304 G703
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
 	}
@@ -107,23 +153,35 @@ func Load() (Config, error) {
 	if err := decoder.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config %s: %w", path, err)
 	}
+	var extra yaml.Node
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return Config{}, fmt.Errorf("decode trailing config %s: %w", path, err)
+		}
+		return Config{}, fmt.Errorf("config %s: expected a single YAML document", path)
+	}
 	if cfg.HTTP.Addr == "" {
 		cfg.HTTP.Addr = "127.0.0.1:8080"
 	}
-	if err := validateHTTPAddr(cfg.HTTP.Addr); err != nil {
-		return Config{}, fmt.Errorf("config %s: %w", path, err)
+	if err := validateListenAddr(cfg.HTTP.Addr); err != nil {
+		return Config{}, fmt.Errorf("config %s: http.addr: %w", path, err)
+	}
+	if cfg.GRPC.Addr != "" {
+		if err := validateListenAddr(cfg.GRPC.Addr); err != nil {
+			return Config{}, fmt.Errorf("config %s: grpc.addr: %w", path, err)
+		}
 	}
 	return cfg, nil
 }
 
-func validateHTTPAddr(addr string) error {
+func validateListenAddr(addr string) error {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("http.addr: %w", err)
+		return err
 	}
 	number, err := strconv.Atoi(port)
 	if err != nil || number < 1 || number > 65535 {
-		return fmt.Errorf("http.addr port must be between 1 and 65535")
+		return fmt.Errorf("port must be between 1 and 65535")
 	}
 	return nil
 }
