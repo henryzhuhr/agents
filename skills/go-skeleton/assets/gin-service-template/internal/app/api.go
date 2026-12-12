@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"time"
 
@@ -27,6 +28,27 @@ type App struct {
 
 const maxAPIServers = 2
 
+// API 查询和下单的业务预算为 3 秒，给元数据锁等待预留更短的时限。
+// 只设置 API 池的会话默认值，显式配置优先，其他进程使用独立策略。
+func apiMySQLConfig(cfg config.MySQLConfig) database.MySQLConfig {
+	params := map[string]string{"lock_wait_timeout": "2"}
+	maps.Copy(params, cfg.Params)
+	return database.MySQLConfig{
+		Host:     cfg.Host,
+		Port:     cfg.Port,
+		User:     cfg.User,
+		Password: cfg.Password,
+		Database: cfg.Database,
+		Params:   params,
+		Pool: database.MySQLPool{
+			MaxOpenConns:    cfg.Pool.MaxOpenConns,
+			MaxIdleConns:    cfg.Pool.MaxIdleConns,
+			ConnMaxLifetime: time.Duration(cfg.Pool.ConnMaxLifetime),
+			PingTimeout:     time.Duration(cfg.Pool.PingTimeout),
+		},
+	}
+}
+
 func New(cfg config.Config, logger *slog.Logger) (_ *App, err error) {
 	if cfg.User.CacheEnabled && cfg.Infra.Redis == nil {
 		return nil, fmt.Errorf("user.cache_enabled requires infra.redis")
@@ -41,24 +63,17 @@ func New(cfg config.Config, logger *slog.Logger) (_ *App, err error) {
 		}
 	}()
 
-	db, err := database.NewMySQL(ctx, database.MySQLConfig{
-		Host:     cfg.Infra.MySQL.Host,
-		Port:     cfg.Infra.MySQL.Port,
-		User:     cfg.Infra.MySQL.User,
-		Password: cfg.Infra.MySQL.Password,
-		Database: cfg.Infra.MySQL.Database,
-		Params:   cfg.Infra.MySQL.Params,
-		Pool: database.MySQLPool{
-			MaxOpenConns:    cfg.Infra.MySQL.Pool.MaxOpenConns,
-			MaxIdleConns:    cfg.Infra.MySQL.Pool.MaxIdleConns,
-			ConnMaxLifetime: time.Duration(cfg.Infra.MySQL.Pool.ConnMaxLifetime),
-			PingTimeout:     time.Duration(cfg.Infra.MySQL.Pool.PingTimeout),
-		},
-	}, logger)
+	db, err := database.NewMySQL(ctx, apiMySQLConfig(cfg.Infra.MySQL), logger)
 	if err != nil {
 		return nil, err
 	}
 	resources.Add("mysql", db, db.Ping, infra.Critical)
+	const schemaTimeout = 3 * time.Second
+	checkCtx, cancel := context.WithTimeout(ctx, schemaTimeout)
+	defer cancel()
+	if err := store.CheckSchema(checkCtx, db.Client()); err != nil {
+		return nil, err
+	}
 	svcCtx := svc.NewServiceContext(logger, cfg, db.Client(), resources.Ping)
 	if cfg.Infra.Redis != nil {
 		redis, err := cache.NewRedis(ctx, cache.RedisConfig{

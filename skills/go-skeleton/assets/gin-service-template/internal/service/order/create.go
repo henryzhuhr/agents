@@ -3,18 +3,19 @@ package order
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"example.com/gin-layout/internal/model"
 	"example.com/gin-layout/internal/svc"
 )
 
 const (
-	maxItems    = 100
-	maxSKU      = 64
-	maxQuantity = math.MaxInt32
+	createTimeout = 3 * time.Second
+	maxItems      = 100
+	maxSKU        = 64
+	maxQuantity   = math.MaxInt32
 )
 
 var ErrInvalidOrder = errors.New("invalid order")
@@ -41,8 +42,8 @@ func (s *CreateService) Create(userID uint64, items []model.OrderItem) (model.Or
 		}
 		normalized[i] = item
 	}
-	if _, err := s.svcCtx.Store.User.GetByID(s.ctx, userID); err != nil {
-		return model.Order{}, fmt.Errorf("read ordering user: %w", err)
-	}
-	return s.svcCtx.Store.Order.Create(s.ctx, model.Order{UserID: userID, Items: normalized})
+	// 锁等待和后续写入共享预算，保留上游更早的截止时间。
+	ctx, cancel := context.WithTimeout(s.ctx, createTimeout)
+	defer cancel()
+	return s.svcCtx.Store.Order.Create(ctx, model.Order{UserID: userID, Items: normalized})
 }

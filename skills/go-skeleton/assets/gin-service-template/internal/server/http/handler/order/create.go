@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 
+	"example.com/gin-layout/internal/diagnostic"
 	"example.com/gin-layout/internal/model"
 	orderservice "example.com/gin-layout/internal/service/order"
 	"example.com/gin-layout/internal/svc"
@@ -22,7 +23,8 @@ type createRequest struct {
 }
 
 type createItemRequest struct {
-	SKU      string `json:"sku" binding:"required,max=64"`
+	// 由 Service 去除首尾空白后统一校验字符数。
+	SKU      string `json:"sku" binding:"required"`
 	Quantity int    `json:"quantity" binding:"required,gt=0,lte=2147483647"`
 }
 
@@ -98,7 +100,7 @@ func NewCreateHandler(svcCtx *svc.ServiceContext) gin.HandlerFunc {
 					"method", c.Request.Method,
 					"path", c.FullPath(),
 					"status", http.StatusInternalServerError,
-					"error", err,
+					"error", diagnostic.Summary(err),
 				)
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 			}
