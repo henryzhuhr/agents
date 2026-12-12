@@ -1,10 +1,10 @@
 package router
 
 import (
-	orderhandler "example.com/gin-layout/internal/handler/order"
-	"example.com/gin-layout/internal/svc"
-
 	"github.com/gin-gonic/gin"
+
+	orderhandler "example.com/gin-layout/internal/server/http/handler/order"
+	"example.com/gin-layout/internal/svc"
 )
 
 func registerOrderRoutes(api *gin.RouterGroup, svcCtx *svc.ServiceContext) {

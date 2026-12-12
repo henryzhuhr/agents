@@ -1,4 +1,4 @@
-package repository
+package store
 
 import (
 	"context"
@@ -30,24 +30,24 @@ type orderItemRow struct {
 
 func (orderItemRow) TableName() string { return tableNameOrderItem }
 
-// OrderRepository 描述订单存储能力。
-type OrderRepository interface {
+// OrderStore 描述订单存储能力。
+type OrderStore interface {
 	// Create 保存订单并返回持久化后的副本；订单与明细在同一事务中写入，
 	// 返回值的 Items 与仓储内部切片不共享底层数组。
 	Create(ctx context.Context, order model.Order) (model.Order, error)
 }
 
-type orderRepository struct {
+type orderStore struct {
 	db *gorm.DB
 }
 
-// NewOrderRepository 使用已有数据库连接创建订单仓储。
-func NewOrderRepository(db *gorm.DB) OrderRepository {
-	return &orderRepository{db: db}
+// NewOrderStore 使用已有数据库连接创建订单仓储。
+func NewOrderStore(db *gorm.DB) OrderStore {
+	return &orderStore{db: db}
 }
 
-// Create implements [OrderRepository.Create].
-func (r *orderRepository) Create(ctx context.Context, order model.Order) (model.Order, error) {
+// Create implements [OrderStore.Create].
+func (r *orderStore) Create(ctx context.Context, order model.Order) (model.Order, error) {
 	if err := ctx.Err(); err != nil {
 		return model.Order{}, err
 	}
@@ -59,7 +59,11 @@ func (r *orderRepository) Create(ctx context.Context, order model.Order) (model.
 		}
 		items := make([]orderItemRow, len(order.Items))
 		for i, item := range order.Items {
-			items[i] = orderItemRow{OrderID: row.ID, SKU: item.SKU, Quantity: item.Quantity}
+			items[i] = orderItemRow{
+				OrderID:  row.ID,
+				SKU:      item.SKU,
+				Quantity: item.Quantity,
+			}
 		}
 		if len(items) > 0 {
 			if err := tx.Create(&items).Error; err != nil {

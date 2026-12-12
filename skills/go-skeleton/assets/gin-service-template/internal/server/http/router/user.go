@@ -1,10 +1,10 @@
 package router
 
 import (
-	userhandler "example.com/gin-layout/internal/handler/user"
-	"example.com/gin-layout/internal/svc"
-
 	"github.com/gin-gonic/gin"
+
+	userhandler "example.com/gin-layout/internal/server/http/handler/user"
+	"example.com/gin-layout/internal/svc"
 )
 
 func registerUserRoutes(api *gin.RouterGroup, svcCtx *svc.ServiceContext) {

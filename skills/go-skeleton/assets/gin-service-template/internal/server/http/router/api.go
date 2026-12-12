@@ -1,10 +1,10 @@
 package router
 
 import (
-	"example.com/gin-layout/internal/middleware"
-	"example.com/gin-layout/internal/svc"
-
 	"github.com/gin-gonic/gin"
+
+	"example.com/gin-layout/internal/svc"
+	middleware "example.com/gin-layout/pkg/middleware/gin"
 )
 
 func New(svcCtx *svc.ServiceContext) (*gin.Engine, error) {

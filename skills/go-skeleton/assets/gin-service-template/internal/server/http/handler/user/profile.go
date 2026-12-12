@@ -7,10 +7,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"example.com/gin-layout/internal/middleware"
+	"example.com/gin-layout/internal/diagnostic"
 	"example.com/gin-layout/internal/model"
 	userservice "example.com/gin-layout/internal/service/user"
 	"example.com/gin-layout/internal/svc"
+	middleware "example.com/gin-layout/pkg/middleware/gin"
 )
 
 // profileResponse 属于 HTTP 边界，业务实体无需依赖这些 JSON 字段。
@@ -27,7 +28,7 @@ func NewProfileHandler(svcCtx *svc.ServiceContext) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user ID"})
 			return
 		}
-		profileService := userservice.NewProfileService(ctx, svcCtx)
+		profileService := userservice.NewProfileService(ctx, svcCtx.Store.User)
 		user, err := profileService.Get(id)
 		if err != nil {
 			switch {
@@ -41,7 +42,7 @@ func NewProfileHandler(svcCtx *svc.ServiceContext) gin.HandlerFunc {
 					"method", c.Request.Method,
 					"path", c.FullPath(),
 					"status", http.StatusInternalServerError,
-					"error", err,
+					"error", diagnostic.Summary(err),
 				)
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 			}

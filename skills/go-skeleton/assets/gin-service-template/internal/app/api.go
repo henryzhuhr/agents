@@ -6,102 +6,187 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"time"
 
-	"gorm.io/gorm"
-
 	"example.com/gin-layout/internal/config"
+	"example.com/gin-layout/internal/infra"
+	"example.com/gin-layout/internal/infra/cache"
 	"example.com/gin-layout/internal/infra/database"
-	"example.com/gin-layout/internal/router"
+	"example.com/gin-layout/internal/infra/mq"
+	"example.com/gin-layout/internal/server"
+	"example.com/gin-layout/internal/store"
 	"example.com/gin-layout/internal/svc"
 )
 
 type App struct {
-	server *http.Server
-	db     *gorm.DB
-	logger *slog.Logger
+	httpServer *server.HTTP
+	grpcServer *server.GRPC
+	resources  *infra.Resources
+	logger     *slog.Logger
 }
 
-func New(cfg config.Config, logger *slog.Logger) (*App, error) {
-	db, err := database.OpenMySQL(context.Background(), cfg.Infra.MySQL)
-	if err != nil {
-		return nil, err
-	}
-	// 配置、日志器和数据库连接只装配一次，供所有请求共享。
-	svcCtx := svc.NewServiceContext(logger, cfg, db)
-	engine, err := router.New(svcCtx)
-	if err != nil {
-		_ = closeDatabase(db)
-		return nil, fmt.Errorf("create router: %w", err)
-	}
-	return &App{
-		server: &http.Server{
-			Addr:              cfg.HTTP.Addr,
-			Handler:           engine,
-			ReadHeaderTimeout: 5 * time.Second,
-			ReadTimeout:       10 * time.Second,
-			WriteTimeout:      10 * time.Second,
-			IdleTimeout:       60 * time.Second,
-		},
-		db:     db,
-		logger: logger,
-	}, nil
-}
+const maxAPIServers = 2
 
-func (a *App) Run(ctx context.Context) error {
+func New(cfg config.Config, logger *slog.Logger) (_ *App, err error) {
+	if cfg.User.CacheEnabled && cfg.Infra.Redis == nil {
+		return nil, fmt.Errorf("user.cache_enabled requires infra.redis")
+	}
+	ctx := context.Background()
+	resources := &infra.Resources{}
 	defer func() {
-		if err := closeDatabase(a.db); err != nil {
-			a.logger.Error("close database", "error", err)
+		if err != nil {
+			if closeErr := resources.Close(); closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
 		}
 	}()
 
-	// 先监听成功再对外宣告启动，端口占用时不会误报就绪。
-	listener, err := net.Listen("tcp", a.server.Addr)
+	db, err := database.NewMySQL(ctx, database.MySQLConfig{
+		Host:     cfg.Infra.MySQL.Host,
+		Port:     cfg.Infra.MySQL.Port,
+		User:     cfg.Infra.MySQL.User,
+		Password: cfg.Infra.MySQL.Password,
+		Database: cfg.Infra.MySQL.Database,
+		Params:   cfg.Infra.MySQL.Params,
+		Pool: database.MySQLPool{
+			MaxOpenConns:    cfg.Infra.MySQL.Pool.MaxOpenConns,
+			MaxIdleConns:    cfg.Infra.MySQL.Pool.MaxIdleConns,
+			ConnMaxLifetime: time.Duration(cfg.Infra.MySQL.Pool.ConnMaxLifetime),
+			PingTimeout:     time.Duration(cfg.Infra.MySQL.Pool.PingTimeout),
+		},
+	}, logger)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", a.server.Addr, err)
+		return nil, err
 	}
-	a.logger.Info("API listening", "addr", listener.Addr().String())
+	resources.Add("mysql", db, db.Ping, infra.Critical)
+	svcCtx := svc.NewServiceContext(logger, cfg, db.Client(), resources.Ping)
+	if cfg.Infra.Redis != nil {
+		redis, err := cache.NewRedis(ctx, cache.RedisConfig{
+			Mode:             cfg.Infra.Redis.Mode,
+			URL:              cfg.Infra.Redis.URL,
+			Addrs:            cfg.Infra.Redis.Addrs,
+			MasterName:       cfg.Infra.Redis.MasterName,
+			Username:         cfg.Infra.Redis.Username,
+			Password:         cfg.Infra.Redis.Password,
+			SentinelUsername: cfg.Infra.Redis.SentinelUsername,
+			SentinelPassword: cfg.Infra.Redis.SentinelPassword,
+			DB:               cfg.Infra.Redis.DB,
+			PingTimeout:      time.Duration(cfg.Infra.Redis.PingTimeout),
+		}, logger)
+		if err != nil {
+			return nil, err
+		}
+		// 用户资料缓存可以回源 MySQL；其他 Redis 用途应按业务重新评估。
+		redisDependency := infra.Critical
+		if cfg.User.CacheEnabled {
+			redisDependency = infra.Degradable
+		}
+		resources.Add("redis", redis, redis.Ping, redisDependency)
+		if cfg.User.CacheEnabled {
+			svcCtx.Store.User = store.NewCachedUserStore(svcCtx.Store.User, redis.Client(), logger)
+		}
+	}
+	if cfg.Infra.Kafka != nil {
+		kafka, err := mq.NewKafka(ctx, mq.KafkaConfig{
+			Brokers:     cfg.Infra.Kafka.Brokers,
+			PingTimeout: time.Duration(cfg.Infra.Kafka.PingTimeout),
+		}, logger)
+		if err != nil {
+			return nil, err
+		}
+		resources.Add("kafka", kafka, kafka.Ping, infra.Critical)
+	}
+	if cfg.Infra.RabbitMQ != nil {
+		rabbitMQ, err := mq.NewRabbitMQ(ctx, mq.RabbitMQConfig{
+			URL:            cfg.Infra.RabbitMQ.URL,
+			URLs:           cfg.Infra.RabbitMQ.URLs,
+			ConnectTimeout: time.Duration(cfg.Infra.RabbitMQ.ConnectTimeout),
+		}, logger)
+		if err != nil {
+			return nil, err
+		}
+		resources.Add("rabbitmq", rabbitMQ, rabbitMQ.Ping, infra.Critical)
+	}
 
-	stopped := make(chan error, 1)
-	go func() { stopped <- a.server.Serve(listener) }()
-	select {
-	case err := <-stopped:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
-	case <-ctx.Done():
-		if err := a.shutdown(ctx); err != nil {
-			return err
-		}
-		err := <-stopped
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
+	httpServer, err := server.NewHTTP(cfg.HTTP.Addr, svcCtx)
+	if err != nil {
+		return nil, err
 	}
+	var grpcServer *server.GRPC
+	if cfg.GRPC.Addr != "" {
+		grpcServer = server.NewGRPC(cfg.GRPC.Addr, svcCtx)
+	}
+	return &App{
+		httpServer: httpServer,
+		grpcServer: grpcServer,
+		resources:  resources,
+		logger:     logger,
+	}, nil
+}
+
+func (a *App) Run(ctx context.Context) (err error) {
+	defer func() {
+		if closeErr := a.resources.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+
+	// 两个地址都监听成功后才开始服务，任一绑定失败都会释放已创建的监听器。
+	httpListener, err := a.httpServer.Listen()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = httpListener.Close() }()
+
+	var grpcListener net.Listener
+	if a.grpcServer != nil {
+		grpcListener, err = a.grpcServer.Listen()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = grpcListener.Close() }()
+	}
+
+	stopped := make(chan error, maxAPIServers)
+	running := 1
+	go func() { stopped <- a.httpServer.Serve(httpListener) }()
+	a.logger.Info("API listening", "addr", httpListener.Addr().String())
+	if grpcListener != nil {
+		running++
+		go func() { stopped <- a.grpcServer.Serve(grpcListener) }()
+		a.logger.Info("gRPC listening", "addr", grpcListener.Addr().String())
+	}
+
+	var serveErr error
+	select {
+	case serveErr = <-stopped:
+		running--
+	case <-ctx.Done():
+	}
+	shutdownErr := a.shutdown()
+	for range running {
+		serveErr = errors.Join(serveErr, <-stopped)
+	}
+	return errors.Join(serveErr, shutdownErr)
 }
 
 const shutdownTimeout = 15 * time.Second
 
-// shutdown 等待在途请求结束；等待窗口大于 HTTP WriteTimeout，避免先关数据库。
-func (a *App) shutdown(ctx context.Context) error {
-	a.logger.InfoContext(ctx, "shutting down HTTP server")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+func (a *App) shutdown() error {
+	a.logger.Info("shutting down API servers")
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := a.server.Shutdown(shutdownCtx); err != nil {
-		_ = a.server.Close()
-		return fmt.Errorf("shutdown HTTP server: %w", err)
-	}
-	a.logger.InfoContext(ctx, "HTTP server stopped")
-	return nil
-}
 
-func closeDatabase(db *gorm.DB) error {
-	sqlDB, err := db.DB()
-	if err != nil {
-		return fmt.Errorf("get sql.DB: %w", err)
+	var grpcStopped chan error
+	if a.grpcServer != nil {
+		grpcStopped = make(chan error, 1)
+		go func() { grpcStopped <- a.grpcServer.Shutdown(ctx) }()
 	}
-	return sqlDB.Close()
+
+	shutdownErr := a.httpServer.Shutdown(ctx)
+	if grpcStopped != nil {
+		shutdownErr = errors.Join(shutdownErr, <-grpcStopped)
+	}
+	a.logger.Info("API servers stopped")
+	return shutdownErr
 }

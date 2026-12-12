@@ -5,11 +5,14 @@ import (
 	"net/http"
 	"time"
 
-	"example.com/gin-layout/internal/middleware"
-	"example.com/gin-layout/internal/svc"
-
 	"github.com/gin-gonic/gin"
+
+	"example.com/gin-layout/internal/diagnostic"
+	"example.com/gin-layout/internal/svc"
+	middleware "example.com/gin-layout/pkg/middleware/gin"
 )
+
+const readinessTimeout = 2 * time.Second
 
 func registerHealthRoutes(engine *gin.Engine, svcCtx *svc.ServiceContext) {
 	liveness := func(c *gin.Context) {
@@ -20,15 +23,15 @@ func registerHealthRoutes(engine *gin.Engine, svcCtx *svc.ServiceContext) {
 	engine.GET("/livez", liveness)
 	engine.GET("/startupz", liveness)
 	engine.GET("/readyz", func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), readinessTimeout)
 		defer cancel()
-		if err := svcCtx.Health.Ping(ctx); err != nil {
+		if err := svcCtx.Health(ctx); err != nil {
 			svcCtx.Logger.ErrorContext(c.Request.Context(), "readiness check failed",
 				"request_id", middleware.RequestIDFromGin(c),
 				"method", c.Request.Method,
 				"path", c.FullPath(),
 				"status", http.StatusServiceUnavailable,
-				"error", err,
+				"error", diagnostic.Summary(err),
 			)
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not ready"})
 			return

@@ -41,8 +41,8 @@ func (s *CreateService) Create(userID uint64, items []model.OrderItem) (model.Or
 		}
 		normalized[i] = item
 	}
-	if _, err := s.svcCtx.Repo.User.GetByID(s.ctx, userID); err != nil {
+	if _, err := s.svcCtx.Store.User.GetByID(s.ctx, userID); err != nil {
 		return model.Order{}, fmt.Errorf("read ordering user: %w", err)
 	}
-	return s.svcCtx.Repo.Order.Create(s.ctx, model.Order{UserID: userID, Items: normalized})
+	return s.svcCtx.Store.Order.Create(s.ctx, model.Order{UserID: userID, Items: normalized})
 }

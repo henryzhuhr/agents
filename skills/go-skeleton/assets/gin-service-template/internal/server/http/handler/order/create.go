@@ -9,10 +9,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 
-	"example.com/gin-layout/internal/middleware"
 	"example.com/gin-layout/internal/model"
 	orderservice "example.com/gin-layout/internal/service/order"
 	"example.com/gin-layout/internal/svc"
+	middleware "example.com/gin-layout/pkg/middleware/gin"
 )
 
 // 请求与响应类型留在对应功能文件，不与业务实体共用绑定标签。
@@ -54,7 +54,11 @@ func newCreateResponse(order model.Order) createResponse {
 	for i, item := range order.Items {
 		items[i] = itemResponse{SKU: item.SKU, Quantity: item.Quantity}
 	}
-	return createResponse{ID: order.ID, UserID: order.UserID, Items: items}
+	return createResponse{
+		ID:     order.ID,
+		UserID: order.UserID,
+		Items:  items,
+	}
 }
 
 func NewCreateHandler(svcCtx *svc.ServiceContext) gin.HandlerFunc {
