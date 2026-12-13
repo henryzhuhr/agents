@@ -35,7 +35,8 @@ func (c *KafkaConfig) applyDefaults() {
 }
 
 type kafkaResource struct {
-	client *kgo.Client
+	client   *kgo.Client
+	inflight chan struct{}
 }
 
 var _ infra.Resource[*kgo.Client] = (*kafkaResource)(nil)
@@ -63,7 +64,7 @@ func NewKafka(ctx context.Context, cfg KafkaConfig, logger *slog.Logger, opts ..
 	}
 
 	// 在启动时探测 broker，失败时关闭客户端。
-	resource := &kafkaResource{client: client}
+	resource := &kafkaResource{client: client, inflight: make(chan struct{}, 1)}
 	pingCtx, cancel := context.WithTimeout(ctx, cfg.PingTimeout)
 	defer cancel()
 	if err := resource.Ping(pingCtx); err != nil {
@@ -79,8 +80,43 @@ func (r *kafkaResource) Client() *kgo.Client { return r.client }
 // Close implements [infra.Resource.Close].
 func (r *kafkaResource) Close() error {
 	r.client.Close()
+	// 关闭客户端会中断握手，等最后一次探测退出再交还资源。
+	r.inflight <- struct{}{}
+	<-r.inflight
 	return nil
 }
 
 // Ping implements [infra.Resource.Ping].
-func (r *kafkaResource) Ping(ctx context.Context) error { return r.client.Ping(ctx) }
+func (r *kafkaResource) Ping(ctx context.Context) error {
+	// 新连接的 ApiVersions 握手可能晚于调用方的期限结束。
+	// 只允许一次底层探测在途，排队和等待结果共用调用方的期限。
+	select {
+	case r.inflight <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		<-r.inflight
+		return err
+	}
+	if r.client.Context().Err() != nil {
+		<-r.inflight
+		return kgo.ErrClientClosed
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		defer func() { <-r.inflight }()
+		result <- r.client.Ping(ctx)
+	}()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.client.Context().Done():
+		return kgo.ErrClientClosed
+	case err := <-result:
+		return err
+	}
+}
