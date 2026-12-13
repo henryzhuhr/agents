@@ -94,7 +94,19 @@ grpcurl -plaintext -import-path . -proto pkg/grpc/user/v1/user.proto \
   -d '{"id":"1"}' 127.0.0.1:9090 user.v1.UserService/GetProfile
 ```
 
-RPC 的 ID 为 0 时返回 InvalidArgument，用户不存在返回 NotFound。修改[契约](pkg/grpc/user/v1/user.proto)或模块名时更新 `go_package` 并运行 `make proto`。生成代码已提交，只有重新生成时才需 protoc、protoc-gen-go v1.36.11 和 protoc-gen-go-grpc v1.5.1。
+RPC 的 ID 为 0 时返回 InvalidArgument，用户不存在返回 NotFound。修改[契约](pkg/grpc/user/v1/user.proto)或模块名时更新 `go_package` 并重新生成。生成文件已提交，构建和测试无需安装 protoc。
+
+### 重新生成协议
+
+在模块根目录执行以下命令。生成需要 POSIX sh、find 和 protoc 31.1（可通过 `PROTOC` 指定可执行文件路径）。[独立工具模块](pkg/grpc/tools/go.mod) 固定两个 Go 插件的版本，首次运行需要下载依赖，无需全局安装插件。
+
+```sh
+go generate ./...  # 或 make generate。只生成协议可用 make proto
+go test ./...
+git status --short -- pkg/grpc
+```
+
+[生成入口](pkg/grpc/generate.go) 默认扫描 `pkg/grpc` 下的全部协议，源文件路径相对模块根目录。提交契约和对应生成文件。核对已提交结果时，重新生成后该目录应无变化。
 
 ## 验证
 
