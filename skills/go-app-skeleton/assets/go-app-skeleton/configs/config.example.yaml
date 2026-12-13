@@ -24,6 +24,8 @@ log_level: info
 #       ping_timeout: 3s
 #   redis:
 #     url: redis://127.0.0.1:16379/0
+#     # Cluster 用 mode 和 addrs 替换 url，详见 README。
+#     # cluster_state_reload_interval: 1s
 #   kafka:
 #     brokers: ["127.0.0.1:19092"]
 #   rabbitmq:

@@ -5,7 +5,7 @@
 | mode | 配置 |
 | --- | --- |
 | standalone（默认） | 用 url 指定地址、认证和非负库编号，如 `redis://127.0.0.1:16379/0` |
-| cluster | 用 addrs 配置种子节点，只支持 DB 0。单次 PING 不代表所有节点健康 |
+| cluster | 用 addrs 配置种子节点，只支持 DB 0。拓扑刷新间隔默认 1 秒，见[配置和验证](../assets/go-app-skeleton/README.md#redis-cluster)。单次 PING 不代表所有节点健康 |
 | sentinel | 用 addrs 和 master_name，可配置非负 db。sentinel_username、sentinel_password 单独用于哨兵认证 |
 
 单机 URL 的重试、读写超时和连接池参数见[模板配置](../assets/go-app-skeleton/README.md#其他依赖)。使用 `addrs` 时只填写主机和端口，认证信息使用独立字段。模板只管理连接与探针。增加缓存时，把键、序列化、TTL 和失效策略放在业务适配器中。

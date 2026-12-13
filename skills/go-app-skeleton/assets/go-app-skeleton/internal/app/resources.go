@@ -30,18 +30,7 @@ func openResources(ctx context.Context, cfg config.InfraConfig, logger *slog.Log
 		users = store.NewUserStore(db.Client())
 	}
 	if cfg.Redis != nil {
-		redis, err := cache.NewRedis(ctx, cache.RedisConfig{
-			Mode:             cfg.Redis.Mode,
-			URL:              cfg.Redis.URL,
-			Addrs:            cfg.Redis.Addrs,
-			MasterName:       cfg.Redis.MasterName,
-			Username:         cfg.Redis.Username,
-			Password:         cfg.Redis.Password,
-			SentinelUsername: cfg.Redis.SentinelUsername,
-			SentinelPassword: cfg.Redis.SentinelPassword,
-			DB:               cfg.Redis.DB,
-			PingTimeout:      time.Duration(cfg.Redis.PingTimeout),
-		}, logger)
+		redis, err := cache.NewRedis(ctx, apiRedisConfig(*cfg.Redis), logger)
 		if err != nil {
 			return nil, err
 		}
@@ -89,5 +78,21 @@ func apiMySQLConfig(cfg config.MySQLConfig) database.MySQLConfig {
 			ConnMaxLifetime: time.Duration(cfg.Pool.ConnMaxLifetime),
 			PingTimeout:     time.Duration(cfg.Pool.PingTimeout),
 		},
+	}
+}
+
+func apiRedisConfig(cfg config.RedisConfig) cache.RedisConfig {
+	return cache.RedisConfig{
+		Mode:                       cfg.Mode,
+		URL:                        cfg.URL,
+		Addrs:                      cfg.Addrs,
+		MasterName:                 cfg.MasterName,
+		Username:                   cfg.Username,
+		Password:                   cfg.Password,
+		SentinelUsername:           cfg.SentinelUsername,
+		SentinelPassword:           cfg.SentinelPassword,
+		DB:                         cfg.DB,
+		PingTimeout:                time.Duration(cfg.PingTimeout),
+		ClusterStateReloadInterval: time.Duration(cfg.ClusterStateReloadInterval),
 	}
 }

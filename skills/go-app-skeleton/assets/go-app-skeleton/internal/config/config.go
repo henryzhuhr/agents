@@ -40,16 +40,17 @@ type InfraConfig struct {
 }
 
 type RedisConfig struct {
-	Mode             string   `yaml:"mode"`
-	URL              string   `yaml:"url"`
-	Addrs            []string `yaml:"addrs"`
-	MasterName       string   `yaml:"master_name"`
-	Username         string   `yaml:"username"`
-	Password         string   `yaml:"password"`
-	SentinelUsername string   `yaml:"sentinel_username"`
-	SentinelPassword string   `yaml:"sentinel_password"`
-	DB               int      `yaml:"db"`
-	PingTimeout      Duration `yaml:"ping_timeout"`
+	Mode                       string   `yaml:"mode"`
+	URL                        string   `yaml:"url"`
+	Addrs                      []string `yaml:"addrs"`
+	MasterName                 string   `yaml:"master_name"`
+	Username                   string   `yaml:"username"`
+	Password                   string   `yaml:"password"`
+	SentinelUsername           string   `yaml:"sentinel_username"`
+	SentinelPassword           string   `yaml:"sentinel_password"`
+	DB                         int      `yaml:"db"`
+	PingTimeout                Duration `yaml:"ping_timeout"`
+	ClusterStateReloadInterval Duration `yaml:"cluster_state_reload_interval"`
 }
 
 type KafkaConfig struct {

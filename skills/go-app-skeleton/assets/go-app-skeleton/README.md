@@ -65,6 +65,22 @@ docker compose up -d --wait mysql
 
 `/livez`、`/healthz`、`/startupz` 只报告进程存活。`/readyz` 在 2 秒总预算内检查关键依赖，成功返回 200，失败返回 503。它不校验业务表。API 停机时 HTTP 和 gRPC 共享 15 秒排空窗口。
 
+### Redis Cluster
+
+使用已有集群时，用下面的配置替换单机 Redis 的 `url`。本地 Compose 只提供单机 Redis。应用需要能访问集群公布的节点地址。
+
+```yaml
+infra:
+  redis:
+    mode: cluster
+    addrs: ["127.0.0.1:7000", "127.0.0.1:7001", "127.0.0.1:7002"]
+    cluster_state_reload_interval: 5s
+```
+
+拓扑刷新间隔省略或设为 `0s` 时默认使用 `1s`。仅 Cluster 可配置正时长，负值会导致启动失败。访问过期槽位映射时，go-redis 异步刷新拓扑。缩短间隔有助于更快发现新主节点，也会增加拓扑查询。实际恢复时间还取决于选主、拨号和重试。
+
+可用 `REDIS_TEST_CLUSTER_ADDR=127.0.0.1:7000 go test -count=1 -run TestAPIClusterReloadInterval ./internal/app` 在无需认证的测试集群上核对驱动参数。未指定地址时只验证本地配置。
+
 ### gRPC 用户查询
 
 在 API 进程中提供同一用例时，监听地址只由 YAML 的 `grpc.addr` 指定。

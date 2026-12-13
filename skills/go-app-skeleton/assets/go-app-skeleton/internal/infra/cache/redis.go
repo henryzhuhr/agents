@@ -19,32 +19,37 @@ import (
 )
 
 const (
-	defaultRedisMode        = "standalone"
-	defaultRedisURL         = "redis://127.0.0.1:6379/0"
-	defaultRedisPingTimeout = 3 * time.Second
-	redisTCPKeepAlive       = 5 * time.Minute // 与 go-redis 默认拨号器保持一致。
+	defaultClusterStateReloadInterval = time.Second
+	defaultRedisMode                  = "standalone"
+	defaultRedisURL                   = "redis://127.0.0.1:6379/0"
+	defaultRedisPingTimeout           = 3 * time.Second
+	redisTCPKeepAlive                 = 5 * time.Minute // 与 go-redis 默认拨号器保持一致。
 )
 
 type RedisConfig struct {
-	Mode             string
-	URL              string
-	Addrs            []string
-	MasterName       string
-	Username         string
-	Password         string
-	SentinelUsername string
-	SentinelPassword string
-	DB               int
-	PingTimeout      time.Duration
+	Mode                       string
+	URL                        string
+	Addrs                      []string
+	MasterName                 string
+	Username                   string
+	Password                   string
+	SentinelUsername           string
+	SentinelPassword           string
+	DB                         int
+	PingTimeout                time.Duration
+	ClusterStateReloadInterval time.Duration
 }
 
-// applyDefaults 设置默认模式和探测超时。
+// applyDefaults 设置默认模式、探测超时和集群拓扑刷新间隔。
 func (c *RedisConfig) applyDefaults() {
 	if c.Mode == "" {
 		c.Mode = defaultRedisMode
 	}
 	if c.Mode == defaultRedisMode && c.URL == "" {
 		c.URL = defaultRedisURL
+	}
+	if c.Mode == "cluster" && c.ClusterStateReloadInterval == 0 {
+		c.ClusterStateReloadInterval = defaultClusterStateReloadInterval
 	}
 	if c.PingTimeout <= 0 {
 		c.PingTimeout = defaultRedisPingTimeout
@@ -53,6 +58,12 @@ func (c *RedisConfig) applyDefaults() {
 
 // validate 在安装进程级日志前校验配置。单节点模式同时返回解析好的连接参数。
 func (c RedisConfig) validate() (*redis.Options, error) {
+	if c.ClusterStateReloadInterval < 0 {
+		return nil, fmt.Errorf("infra.redis.cluster_state_reload_interval must not be negative")
+	}
+	if c.Mode != "cluster" && c.ClusterStateReloadInterval != 0 {
+		return nil, fmt.Errorf("infra.redis.cluster_state_reload_interval requires cluster mode")
+	}
 	switch c.Mode {
 	case "standalone":
 		if len(c.Addrs) != 0 || c.MasterName != "" || c.Username != "" || c.Password != "" || c.SentinelUsername != "" || c.SentinelPassword != "" || c.DB != 0 {
@@ -155,11 +166,12 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 		client = redis.NewClient(options)
 	case "cluster":
 		client = redis.NewClusterClient(&redis.ClusterOptions{
-			Addrs:                 cfg.Addrs,
-			Username:              cfg.Username,
-			Password:              cfg.Password,
-			Dialer:                startup.dial,
-			ContextTimeoutEnabled: true,
+			ClusterStateReloadInterval: cfg.ClusterStateReloadInterval,
+			Addrs:                      cfg.Addrs,
+			Username:                   cfg.Username,
+			Password:                   cfg.Password,
+			Dialer:                     startup.dial,
+			ContextTimeoutEnabled:      true,
 		})
 	case "sentinel":
 		client = redis.NewFailoverClient(&redis.FailoverOptions{

@@ -122,3 +122,32 @@ func testRedisStartupInterrupted(t *testing.T, mode string) {
 		})
 	}
 }
+
+func TestClusterStateReloadInterval(t *testing.T) {
+	for _, tc := range []struct {
+		mode           string
+		interval, want time.Duration
+		invalid        bool
+	}{
+		{"cluster", 0, time.Second, false},
+		{"cluster", 2500 * time.Millisecond, 2500 * time.Millisecond, false},
+		{"cluster", -time.Second, -time.Second, true},
+		{"standalone", 0, 0, false},
+		{"sentinel", 0, 0, false},
+		{"standalone", time.Second, time.Second, true},
+		{"sentinel", time.Second, time.Second, true},
+	} {
+		cfg := RedisConfig{Mode: tc.mode, ClusterStateReloadInterval: tc.interval}
+		if tc.mode != "standalone" {
+			cfg.Addrs = []string{"localhost:7000"}
+		}
+		if tc.mode == "sentinel" {
+			cfg.MasterName = "demo"
+		}
+		cfg.applyDefaults()
+		_, err := cfg.validate()
+		if cfg.ClusterStateReloadInterval != tc.want || (err != nil) != tc.invalid || (err != nil && !strings.Contains(err.Error(), "cluster_state_reload_interval")) {
+			t.Errorf("%s interval=%s: got %s, err=%v", tc.mode, tc.interval, cfg.ClusterStateReloadInterval, err)
+		}
+	}
+}
