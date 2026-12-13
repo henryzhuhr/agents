@@ -7,7 +7,7 @@
 在本目录使用 Go 1.25 或更高版本。
 
 ```sh
-CONFIG_FILE=configs/config.example.yaml go run ./cmd/api
+go run ./cmd/api -config configs/config.example.yaml
 ```
 
 另开终端验证。
@@ -24,9 +24,22 @@ curl -i -H 'X-Request-ID: demo' http://127.0.0.1:8080/api/v1/users/1
 - [查询用例](internal/service/user/profile.go)只依赖 `user.Reader`，使用 3 秒期限并保留上游更短的期限。[资源装配](internal/app/resources.go)选择[内存](internal/store/memory/user.go)或 [MySQL](internal/store/user.go)。
 - 业务使用 `log/slog`，默认输出 JSON 到 stderr。等级支持 debug、info、warn、error。接入方法见[公共日志库](pkg/logger/README.md)。
 
+## 启动配置
+
+API 默认读取 `configs/config.yaml`。首次使用默认路径时，把[示例](configs/config.example.yaml)复制到该位置，再执行 `go run ./cmd/api`。需要切换文件时使用 `-config`，原有启动脚本中的 `CONFIG_FILE` 已不生效。相对路径按进程工作目录解析。
+
+编译后的程序使用相同参数。用 `-h` 查看帮助，无需准备配置文件。
+
+```sh
+go build -o bin/api ./cmd/api
+./bin/api -config configs/config.example.yaml
+```
+
+一次只加载一个文件中的一份 YAML 文档。文件缺失、字段未知或配置无效时，启动失败，不回退到其他文件。
+
 ## 选择组件
 
-需要修改配置时，把[示例](configs/config.example.yaml)复制到 `configs/config.yaml`，取消需要的配置段及其父级的注释，再运行 `go run ./cmd/api`。`CONFIG_FILE` 可指定其他文件。只接受一份 YAML 文档，未知字段会导致启动失败。
+在自己的配置文件中取消所需配置段及其父级的注释，再启动 API。
 
 ### MySQL
 
@@ -52,7 +65,11 @@ docker compose up -d --wait mysql
 
 ### gRPC 用户查询
 
-启用 `grpc.addr` 可在 API 进程中提供同一用例。只需要 gRPC 时执行 `go run ./cmd/grpc`，使用内存用户，不需要配置文件或外部服务。独立入口默认监听 `127.0.0.1:9090`，可用 `GRPC_ADDR` 改端口。两种方式均为本地明文示例，建连握手上限 2 秒，独立进程停机窗口 5 秒。
+在 API 进程中提供同一用例时，监听地址只由 YAML 的 `grpc.addr` 指定。
+
+只需要 gRPC 时执行 `go run ./cmd/grpc`，使用内存用户，无需配置文件或外部服务。独立入口优先使用 `-addr`，其次读取非空的 `GRPC_ADDR`，默认监听 `127.0.0.1:9090`。例如，可用 `go run ./cmd/grpc -addr 127.0.0.1:9091` 切换端口。
+
+两种方式均为本地明文示例，建连握手上限 2 秒，独立进程停机窗口 5 秒。以下请求使用默认地址。
 
 ```sh
 grpcurl -plaintext -import-path . -proto pkg/grpc/user/v1/user.proto \

@@ -4,10 +4,12 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +18,24 @@ import (
 	"example.com/gin-layout/internal/store/memory"
 	"example.com/gin-layout/pkg/logger"
 )
+
+const exitUsage = 2
+
+func listenAddr(args []string) (string, error) {
+	flags := flag.NewFlagSet("grpc", flag.ContinueOnError)
+	addr := flags.String("addr", "127.0.0.1:9090", "gRPC listen address (overrides GRPC_ADDR)")
+	if value := os.Getenv("GRPC_ADDR"); value != "" {
+		*addr = value
+	}
+	if err := flags.Parse(args); err != nil {
+		return "", err
+	}
+	if flags.NArg() != 0 || strings.TrimSpace(*addr) == "" {
+		flags.Usage()
+		return "", errors.New("expected grpc [-addr host:port]")
+	}
+	return *addr, nil
+}
 
 func serve(ctx context.Context, s *grpcserver.Server, l net.Listener) error {
 	done := make(chan error, 1)
@@ -31,7 +51,7 @@ func serve(ctx context.Context, s *grpcserver.Server, l net.Listener) error {
 	return errors.Join(s.Shutdown(shutdown), <-done)
 }
 
-func run() (err error) {
+func run(addr string) (err error) {
 	log, closeLog, err := logger.New(logger.Config{})
 	if err != nil {
 		return err
@@ -39,10 +59,6 @@ func run() (err error) {
 	defer func() { err = errors.Join(err, closeLog()) }()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	addr := os.Getenv("GRPC_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:9090"
-	}
 	s := grpcserver.New(addr, &userhandler.Server{Users: memory.DemoUsers(), Logger: log})
 	l, err := s.Listen()
 	if err != nil {
@@ -53,7 +69,14 @@ func run() (err error) {
 }
 
 func main() {
-	if err := run(); err != nil {
+	addr, err := listenAddr(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		os.Exit(exitUsage)
+	}
+	if err := run(addr); err != nil {
 		slog.Error("gRPC stopped", "error", err)
 		os.Exit(1)
 	}

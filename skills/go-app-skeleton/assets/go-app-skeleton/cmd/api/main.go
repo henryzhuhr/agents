@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/gin-gonic/gin"
@@ -15,13 +18,28 @@ import (
 	"example.com/gin-layout/pkg/logger/adapter"
 )
 
+const exitUsage = 2
+
 func main() {
-	os.Exit(start())
+	os.Exit(start(os.Args[1:]))
 }
 
-// start owns logger cleanup; deferred flush runs before main calls os.Exit.
-func start() int {
-	cfg, err := config.Load()
+// 在加载配置和初始化日志前处理参数，确保帮助命令不依赖配置文件。
+func start(args []string) int {
+	flags := flag.NewFlagSet("api", flag.ContinueOnError)
+	path := flags.String("config", "configs/config.yaml", "path to the YAML configuration file")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return exitUsage
+	}
+	if flags.NArg() != 0 || strings.TrimSpace(*path) == "" {
+		flags.Usage()
+		return exitUsage
+	}
+
+	cfg, err := config.Load(*path)
 	if err != nil {
 		slog.New(slog.NewTextHandler(os.Stderr, nil)).Error("API stopped", "error", err)
 		return 1

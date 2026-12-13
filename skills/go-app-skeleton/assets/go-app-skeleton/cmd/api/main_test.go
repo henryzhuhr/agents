@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"io"
 	"net"
 	"net/http"
@@ -24,19 +25,47 @@ import (
 )
 
 // 使用当前测试二进制的独立进程执行真实入口，避免污染父进程的 Gin 和 slog 全局状态。
-func apiCommand(t *testing.T, ctx context.Context, data []byte) *exec.Cmd {
+func apiCommand(t *testing.T, ctx context.Context, data []byte, args ...string) *exec.Cmd {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "api.yaml")
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestAPIProcess$", "--", "run-api") // #nosec G204 -- 只启动 os.Executable 返回的当前测试程序。
-	cmd.Env = append(os.Environ(), "CONFIG_FILE="+path, "GIN_MODE=release")
+	cmd.Dir = t.TempDir()
+	cmd.Args = append(cmd.Args, args...)
+	// 旧路径变量和独立 gRPC 入口的地址都不应影响 API。
+	cmd.Env = append(os.Environ(), "GIN_MODE=release", "CONFIG_FILE=ignored.yaml", "GRPC_ADDR=invalid")
+	path := filepath.Join(cmd.Dir, "configs", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
 	return cmd
+}
+
+func TestAPIArguments(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if code := start([]string{"-h"}); code != 0 {
+		t.Fatalf("help without a config exited with %d", code)
+	}
+	for _, args := range [][]string{{"-config"}, {"-config="}, {"-unknown"}, {"extra.yaml"}} {
+		if code := start(args); code != exitUsage {
+			t.Errorf("start(%q) exited with %d", args, code)
+		}
+	}
+}
+
+func TestMissingExplicitConfig(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := apiCommand(t, ctx, []byte("http: {}"), "-config", "missing.yaml")
+	out, err := cmd.CombinedOutput()
+	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || !bytes.Contains(out, []byte("missing.yaml")) {
+		t.Fatalf("expected missing file error, got %v: %s", err, out)
+	}
 }
 
 func expectStartupFailure(t *testing.T, data []byte, want string) {
@@ -100,12 +129,18 @@ func waitFor(t *testing.T, ctx context.Context, name string, check func() bool) 
 }
 
 func TestAPIProcess(t *testing.T) {
-	if os.Args[len(os.Args)-1] == "run-api" {
-		os.Exit(start())
+	if args := flag.Args(); len(args) > 0 && args[0] == "run-api" {
+		os.Exit(start(args[1:]))
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("requires SIGTERM")
 	}
+	t.Run("default", func(t *testing.T) { checkAPIProcess(t, "") })
+	t.Run("explicit", func(t *testing.T) { checkAPIProcess(t, "custom api.yaml") })
+}
+
+func checkAPIProcess(t *testing.T, path string) {
+	t.Helper()
 	httpAddr, rpcAddr := localAddresses(t)
 	data, err := yaml.Marshal(map[string]any{
 		"http": config.HTTPConfig{Addr: httpAddr}, "grpc": config.GRPCConfig{Addr: rpcAddr},
@@ -114,7 +149,16 @@ func TestAPIProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	cmd := apiCommand(t, ctx, data)
+	var cmd *exec.Cmd
+	if path == "" {
+		cmd = apiCommand(t, ctx, data)
+	} else {
+		cmd = apiCommand(t, ctx, []byte("unknown: true"), "-config", path)
+		if err := os.WriteFile(filepath.Join(cmd.Dir, path), data, 0600); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+	}
 	var logs bytes.Buffer
 	cmd.Stderr = &logs
 	defer func() {

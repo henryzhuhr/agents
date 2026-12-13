@@ -14,8 +14,7 @@ func loadYAML(t *testing.T, content string) (Config, error) {
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CONFIG_FILE", path)
-	return Load()
+	return Load(path)
 }
 
 func TestSingleDocument(t *testing.T) {
@@ -32,8 +31,7 @@ func TestSingleDocument(t *testing.T) {
 }
 
 func TestExampleConfig(t *testing.T) {
-	t.Setenv("CONFIG_FILE", "../../configs/config.example.yaml")
-	cfg, err := Load()
+	cfg, err := Load("../../configs/config.example.yaml")
 	if err != nil || cfg.Infra != (InfraConfig{}) || cfg.HTTP.Addr == "" || cfg.GRPC.Addr != "" {
 		t.Fatalf("example config failed validation: %v", err)
 	}

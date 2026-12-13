@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"log/slog"
 	"testing"
 	"time"
@@ -19,6 +20,32 @@ import (
 	"example.com/gin-layout/internal/store/memory"
 	pb "example.com/gin-layout/pkg/grpc/user/v1"
 )
+
+func TestListenAddr(t *testing.T) {
+	for _, tc := range []struct {
+		env  string
+		args []string
+		want string
+	}{
+		{"", nil, "127.0.0.1:9090"},
+		{"127.0.0.1:9091", nil, "127.0.0.1:9091"},
+		{"", []string{"-addr", "127.0.0.1:9092"}, "127.0.0.1:9092"},
+		{"127.0.0.1:9091", []string{"-addr=127.0.0.1:9090"}, "127.0.0.1:9090"},
+	} {
+		t.Setenv("GRPC_ADDR", tc.env)
+		if got, err := listenAddr(tc.args); err != nil || got != tc.want {
+			t.Errorf("env=%q args=%q: got %q, %v, want %q", tc.env, tc.args, got, err, tc.want)
+		}
+	}
+	if _, err := listenAddr([]string{"-h"}); !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("help: %v", err)
+	}
+	for _, args := range [][]string{{"-addr"}, {"-addr="}, {"-unknown"}, {"extra"}} {
+		if _, err := listenAddr(args); err == nil || errors.Is(err, flag.ErrHelp) {
+			t.Errorf("accepted invalid arguments %q", args)
+		}
+	}
+}
 
 func standaloneClient(t *testing.T, users userservice.Reader) pb.UserServiceClient {
 	t.Helper()

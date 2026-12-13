@@ -25,7 +25,8 @@ description: 规划、初始化、裁剪或审查 Go 项目骨架。适用于 CL
 
 - 只生成用户需要的入口和依赖。新建 Gin 服务默认保留 `pkg/logger`、RequestID、AccessLog 和 Recovery。其他进程无需为复用日志引入 Gin。
 - 需要业务示例时只演示按 ID 查询用户，默认使用内存。已有实际用例时用它替代示例。空骨架不生成业务表或占位模块。
-- 按需查阅[应用装配](references/assembly.md)、[公共日志](references/logging.md)、[外部依赖](references/infrastructure.md)或[编码约定](references/coding-standards.md)。未要求的协议、客户端和示例不带入交付项目。
+- 配置文件由入口通过命令行参数指定，保留默认路径。单项参数可按需支持环境变量。详见[启动参数与应用装配](references/assembly.md#启动参数)。
+- 按需查阅[公共日志](references/logging.md)、[外部依赖](references/infrastructure.md)或[编码约定](references/coding-standards.md)。未要求的协议、客户端和示例不带入交付项目。
 
 ## 验证
 

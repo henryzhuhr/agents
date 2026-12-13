@@ -15,7 +15,7 @@ project/
 │   └── order/main.go
 ├── app/
 │   ├── auth/
-│   │   ├── auth.go                 # auth.Run(ctx)
+│   │   ├── auth.go                 # auth.Run(ctx, configPath)
 │   │   └── internal/
 │   │       ├── config/
 │   │       ├── svc/
@@ -26,7 +26,7 @@ project/
 │   │       ├── store/
 │   │       └── model/
 │   └── order/
-│       ├── order.go                # order.Run(ctx)
+│       ├── order.go                # order.Run(ctx, configPath)
 │       └── internal/               # 同样分层，持有订单业务
 ├── internal/infra/                 # 仓库内共享的资源构造和生命周期工具
 ├── pkg/
@@ -44,7 +44,7 @@ project/
 
 ## 从单服务模板装配
 
-- 按[初始化与裁剪](scaffolding.md)选取组件。将进程信号和退出码处理放在 `cmd/<服务>/main.go`，调用同名应用包的 `Run(ctx context.Context) error`。每个 main 只启动自己的服务。
+- 按[初始化与裁剪](scaffolding.md)选取组件。各自的 `cmd/<服务>/main.go` 解析[启动参数](assembly.md#启动参数)、处理信号和退出码。需要文件配置时调用同名应用包的 `Run(ctx context.Context, configPath string) error`。每个 main 只启动自己的服务。
 - 把配置加载、日志初始化和模板 `internal/app` 的装配逻辑放在 `app/<服务>/<服务>.go`。该包负责监听、停机、启动失败清理和最后刷新日志。根目录入口和兄弟服务都不能导入 `app/<服务>/internal/...`。
 - 将模板的 `internal/{config,svc,server,service,store,model}` 按需放到各自的 `app/<服务>/internal/`，同步调整 import 和测试中的迁移路径。每个进程独立持有配置、ServiceContext、监听器和连接池。迁移由对应服务的部署流程执行。
 - 按服务分别选择迁移、开发数据和集成测试，不把各服务的 SQL 放在一起排序。共享的诊断与日志代码不依赖服务私有类型。
@@ -53,11 +53,11 @@ project/
 
 ## 独立运行与验收
 
-从仓库根目录启动。配置加载器读取 `CONFIG_FILE`，未提供时使用各自的 `configs/<服务>/config.yaml`。例如 auth 和 order 的 HTTP 分别监听 8080、8081。在两个终端分别执行以下命令。
+从仓库根目录启动。各入口默认使用自己的 `configs/<服务>/config.yaml`。需要选择其他配置时，分别传入 `-config`。例如准备好两个服务的开发配置后，在两个终端分别执行以下命令。
 
 ```sh
-CONFIG_FILE=configs/auth/config.yaml go run ./cmd/auth
-CONFIG_FILE=configs/order/config.yaml go run ./cmd/order
+go run ./cmd/auth -config configs/auth/dev.yaml
+go run ./cmd/order -config configs/order/dev.yaml
 ```
 
 根目录 Makefile 可提供对应的 `run-auth`、`run-order` 和独立构建目标。将单服务验收命令中的 `./cmd/api` 换为实际入口。

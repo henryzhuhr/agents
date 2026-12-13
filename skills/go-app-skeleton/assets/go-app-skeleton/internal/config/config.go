@@ -15,9 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const defaultPath = "configs/config.yaml"
-
-// Config 与 configs/config.yaml 的字段一一对应，是启动时加载的只读数据。
+// Config 保存启动时从 YAML 文件加载的只读配置。
 type Config struct {
 	HTTP     HTTPConfig  `yaml:"http"`
 	GRPC     GRPCConfig  `yaml:"grpc"`
@@ -149,12 +147,8 @@ func decodeError(err error) error {
 	return errors.New(reason)
 }
 
-func Load() (Config, error) {
-	path := os.Getenv("CONFIG_FILE")
-	if path == "" {
-		path = defaultPath
-	}
-	// CONFIG_FILE 是部署方选择的配置文件路径。
+// Load 读取并校验入口指定的配置文件。
+func Load(path string) (Config, error) {
 	raw, err := os.ReadFile(path) // #nosec G304 G703
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)

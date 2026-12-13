@@ -4,7 +4,7 @@
 
 ## 纯 gRPC 服务
 
-从 [cmd/grpc](../assets/go-app-skeleton/cmd/grpc/main.go) 启动，直接注入 Reader 和 logger。模板用 `GRPC_ADDR` 选择地址，默认 `127.0.0.1:9090`。在模板根目录用 `go test -race ./cmd/grpc ./internal/server/grpc/...` 验证，无需 HTTP 和数据库。
+从 [cmd/grpc](../assets/go-app-skeleton/cmd/grpc/main.go) 启动，直接注入 Reader 和 logger。独立入口按 `-addr`、`GRPC_ADDR`、`127.0.0.1:9090` 的顺序选择监听地址，无需配置文件。在模板根目录用 `go test -race ./cmd/grpc ./internal/server/grpc/...` 验证，无需 HTTP 和数据库。
 
 单独提取该示例时只需以下模块内文件及对应测试，之后运行 `go mod tidy`。
 
@@ -16,7 +16,7 @@
 
 ## 双协议服务
 
-在 `cmd/api` 的 YAML 中启用 `grpc.addr`。HTTP 和 RPC 使用不同端口，注入同一用户读取实现。启动前绑定两个地址，任一失败都释放已绑定端口和资源。停机时同时排空，随后关闭共享资源。详见[应用装配](assembly.md)。
+在 `cmd/api` 选定的 YAML 中启用 `grpc.addr`，独立入口的 `-addr` 和 `GRPC_ADDR` 不参与配置。HTTP 和 RPC 使用不同端口，注入同一用户读取实现。启动前绑定两个地址，任一失败都释放已绑定端口和资源。停机时同时排空，随后关闭共享资源。详见[应用装配](assembly.md)。
 
 ## 契约与验证
 

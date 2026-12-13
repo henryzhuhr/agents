@@ -30,4 +30,4 @@
 
 - 运行 `go mod tidy`、`go build ./...`、`go test ./...`、`go vet ./...` 和项目格式检查。模板使用 `make lint`。并发或生命周期变更补跑 `go test -race ./...`。
 - 验证启动、探针、真实请求和停机，检查请求 ID、访问日志和异常恢复。仅在测试内注册 panic 路由。检查 `go.mod` 和[入口依赖](acceptance.md)，确认没有引入未选择的客户端。
-- 项目 README 写明启动、配置和验证方式。需要真实 HTTP 端到端套件时再按 [pytest 布局](testing.md)创建。
+- 项目 README 写明[启动参数](assembly.md#启动参数)和验证方式。使用配置文件时，验证默认路径与显式指定文件两种启动方式。需要真实 HTTP 端到端套件时再按 [pytest 布局](testing.md)创建。
