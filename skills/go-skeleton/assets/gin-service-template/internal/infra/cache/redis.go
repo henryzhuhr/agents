@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -120,7 +121,10 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 	})
 
 	// 创建客户端并在启动时探测，失败时释放资源。
+	pingCtx, cancel := context.WithTimeout(ctx, cfg.PingTimeout)
+	defer cancel()
 	var client redis.UniversalClient
+	var startup *sentinelStartup
 	switch cfg.Mode {
 	case "standalone":
 		client = redis.NewClient(options)
@@ -132,6 +136,8 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 			ContextTimeoutEnabled: true,
 		})
 	case "sentinel":
+		startup = &sentinelStartup{}
+		startup.ctx.Store(&pingCtx)
 		client = redis.NewFailoverClient(&redis.FailoverOptions{
 			MasterName:            cfg.MasterName,
 			SentinelAddrs:         cfg.Addrs,
@@ -140,17 +146,66 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 			SentinelUsername:      cfg.SentinelUsername,
 			SentinelPassword:      cfg.SentinelPassword,
 			DB:                    cfg.DB,
+			Dialer:                startup.dial,
 			ContextTimeoutEnabled: true,
 		})
+		client.AddHook(startup)
 	}
 	resource := &redisResource{client: client}
-	pingCtx, cancel := context.WithTimeout(ctx, cfg.PingTimeout)
-	defer cancel()
-	if err := resource.Ping(pingCtx); err != nil {
+	err = resource.Ping(pingCtx)
+	if err == nil && startup != nil {
+		// 成功后解除启动限制，保留已建立的连接和运行期重连能力。
+		startup.ctx.Store(nil)
+		err = pingCtx.Err()
+	}
+	if err != nil {
+		cancel()
 		_ = resource.Close()
 		return nil, fmt.Errorf("ping redis: %w", err)
 	}
 	return resource, nil
+}
+
+// go-redis 连接池独立拨号，发现主节点期间持有 Close 也需要的锁。
+// DialHook 限制整个发现过程，dial 负责中断已连接的哨兵和主节点握手。
+type sentinelStartup struct {
+	ctx atomic.Pointer[context.Context] // 启动成功后置空，后续拨号使用驱动的上下文。
+}
+
+func (s *sentinelStartup) DialHook(next redis.DialHook) redis.DialHook {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if startup := s.ctx.Load(); startup != nil {
+			ctx = *startup
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return next(ctx, network, addr)
+	}
+}
+
+func (s *sentinelStartup) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	dial := redis.NewDialer(&redis.Options{})
+	startup := s.ctx.Load()
+	if startup == nil {
+		return dial(ctx, network, addr)
+	}
+	conn, err := dial(*startup, network, addr)
+	if err == nil {
+		// 提前取消时，已在等待握手响应的套接字不会自动感知 ctx.Done()。
+		context.AfterFunc(*startup, func() {
+			if s.ctx.Load() != nil {
+				_ = conn.Close()
+			}
+		})
+	}
+	return conn, err
+}
+
+func (*sentinelStartup) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
+
+func (*sentinelStartup) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
 }
 
 // Client implements [infra.Resource.Client].

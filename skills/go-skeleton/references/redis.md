@@ -1,6 +1,6 @@
 # Redis 接入
 
-按需在 `infra.redis` 启用[客户端](../assets/gin-service-template/internal/infra/cache/redis.go)，只配置所选模式的连接参数。启动探测超时默认 3 秒。
+按需在 `infra.redis` 启用[客户端](../assets/gin-service-template/internal/infra/cache/redis.go)，只配置所选模式的连接参数。`ping_timeout` 默认 3 秒。Sentinel 首次发现主节点、握手和 PING 共用这段时间。启动成功后，重连和业务读写使用各自的超时。
 
 | mode | 配置 |
 | --- | --- |
