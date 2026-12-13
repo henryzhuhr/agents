@@ -26,7 +26,12 @@ project/
 
 ## 构建与验收
 
-从根目录逐个执行 `go build -o bin/<name> ./cmd/<name>`，将占位符换成实际名称，再运行 `go test ./...`。检查各二进制的独立启动参数和退出行为。纯工具或 Worker 无需 Gin、HTTP 探针、数据库或完整服务分层，按实际依赖引入。
+在模块根目录按入口位置选择构建命令。
+
+- 根目录单工具用 `go build -o bin/tool .`。
+- 多入口项目逐个构建，例如 `go build -o bin/export ./cmd/export`。
+
+运行 `go test ./...`。检查各二进制的独立启动参数和退出行为。纯工具或 Worker 无需 Gin、HTTP 探针、数据库或完整服务分层，按实际依赖引入。
 
 ## CLI 交付检查
 

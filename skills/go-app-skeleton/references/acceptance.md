@@ -13,6 +13,8 @@
 | auth + order | 分别构建运行，禁止导入兄弟应用和越权访问数据，验证单独停机 |
 | API + Worker + CLI | 分别构建并检查依赖，工具不因复用业务逻辑而编译服务端框架 |
 
+Gin 的 [AccessLog](../assets/go-app-skeleton/pkg/middleware/gin/access_log.go) 默认跳过已注册的 `/healthz`、`/livez`、`/readyz` 和 `/startupz`。只有探针的服务可请求一个未注册路径，确认响应为 404，访问日志的 `path` 为 `<unmatched>`，且 `request_id` 与响应头 `X-Request-ID` 一致。
+
 例如将 CHECK 设为脚本的绝对路径后，按实际入口选择命令。
 
 ```sh
