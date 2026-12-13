@@ -7,7 +7,7 @@
 | 2xx、预期 4xx | 保留访问日志。需要排查输入问题时才增加 Debug |
 | 5xx | Handler 输出一次 Error，响应使用通用文案。参考[用户查询](../assets/gin-service-template/internal/server/http/handler/user/profile.go) |
 | 健康检查 | 跳过访问日志。依赖故障记录一次 Error 并返回 503。参考[就绪探针](../assets/gin-service-template/internal/server/http/router/health.go) |
-| panic | 由 [Recovery](gin-logging.md) 记录异常类型、堆栈和实际响应状态。已经写出的响应不追加 JSON |
+| panic | 由 [Recovery](gin-logging.md) 记录异常类型、堆栈和实际状态。未写出时返回 JSON 500，已写出时中断传输，不追加 JSON |
 
 ## 字段
 

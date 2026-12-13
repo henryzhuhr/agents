@@ -164,7 +164,9 @@ ginmiddleware "example.com/gin-layout/pkg/middleware/gin"
 
 若不需要框架内部诊断，可以省略这些全局赋值，只注册按引擎生效的中间件。Gin 的框架诊断没有按 Engine 设置这些钩子的 API。
 
-AccessLog 位于 Recovery 外层，使用 Info 记录实际状态，跳过健康检查，不记录 query。Recovery 单独记录一次 Error，包含异常类型、堆栈和 response_written，不格式化 panic 原文。尚未写出时返回通用 JSON 500；已写出时终止后续处理，不追加 JSON。net/http 的中止信号继续向上传递。不要叠加 `gin.Logger()`、`gin.Recovery()` 或使用 `gin.Default()`。
+AccessLog 位于 Recovery 外层，使用 Info 记录实际状态，跳过健康检查，不记录 query。Recovery 单独记录一次 Error，包含异常类型、堆栈和 `response_written`，不格式化 panic 原文。不要叠加 `gin.Logger()`、`gin.Recovery()` 或使用 `gin.Default()`。
+
+响应尚未写出时，Recovery 返回通用 JSON 500。已经写出时，状态码无法改写，Recovery 通过 `http.ErrAbortHandler` 中断传输，不追加 JSON。访问日志保留原状态并标记 `aborted=true`。流式客户端应检查响应体的读取错误。
 
 直接调用 slog 时，Handler 保留 Record 中的原始调用位置。Gin 框架文本经过适配器或 writer 转发后，source 可能指向适配位置。
 

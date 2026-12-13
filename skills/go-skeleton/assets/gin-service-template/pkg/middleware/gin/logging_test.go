@@ -3,6 +3,7 @@ package ginmiddleware
 import (
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -187,12 +188,13 @@ func TestRecoveryAfterWrite(t *testing.T) {
 				panic(fmt.Errorf("private-marker"))
 			})
 			w := httptest.NewRecorder()
-			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/data", nil))
+			requireHTTPAbort(t, engine, w, "/data")
 			if w.Code != http.StatusAccepted || w.Body.String() != "partial" {
 				t.Fatalf("response changed: %d %q", w.Code, w.Body.String())
 			}
 			entries := logs.All()
-			if len(entries) != 2 || entries[0].ContextMap()["response_written"] != true || entries[1].Message != "http request" {
+			if len(entries) != 2 || entries[0].Message != "panic recovered" || entries[0].ContextMap()["response_written"] != true ||
+				entries[1].Message != "http request" || entries[1].ContextMap()["aborted"] != true {
 				t.Fatal(entries)
 			}
 			for _, e := range entries {
@@ -204,14 +206,56 @@ func TestRecoveryAfterWrite(t *testing.T) {
 	}
 }
 
+func TestRecoveryInterruptsStream(t *testing.T) {
+	for _, proto := range []int{1, 2} {
+		t.Run(fmt.Sprintf("HTTP%d", proto), func(t *testing.T) {
+			log := slog.New(slog.DiscardHandler)
+			r := gin.New()
+			r.Use(AccessLog(log), Recovery(log))
+			received := make(chan struct{})
+			r.GET("/stream", func(c *gin.Context) {
+				c.String(http.StatusOK, "partial")
+				c.Writer.Flush()
+				<-received
+				panic("stream interrupted")
+			})
+			server := httptest.NewUnstartedServer(r)
+			server.EnableHTTP2 = proto == 2
+			server.StartTLS()
+			t.Cleanup(server.Close)
+
+			resp, err := server.Client().Get(server.URL + "/stream")
+			close(received)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if resp.ProtoMajor != proto || resp.StatusCode != http.StatusOK || string(body) != "partial" || err == nil {
+				t.Fatalf("%s status=%d body=%q read error=%v", resp.Proto, resp.StatusCode, body, err)
+			}
+		})
+	}
+}
+
 func TestRecoveryPreservesHTTPAbort(t *testing.T) {
+	core, logs := observer.New(zapcore.InfoLevel)
+	log := slog.New(handler.NewZap(core, handler.Options{}))
 	r := gin.New()
-	r.Use(Recovery(slog.Default()))
+	r.Use(AccessLog(log), Recovery(log))
 	r.GET("/", func(*gin.Context) { panic(http.ErrAbortHandler) })
+	requireHTTPAbort(t, r, httptest.NewRecorder(), "/")
+	if logs.Len() != 0 {
+		t.Fatalf("unexpected logs for abort before headers: %v", logs.All())
+	}
+}
+
+func requireHTTPAbort(t *testing.T, h http.Handler, w http.ResponseWriter, path string) {
+	t.Helper()
 	defer func() {
 		if err, ok := recover().(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
 			t.Error("expected net/http abort")
 		}
 	}()
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 }

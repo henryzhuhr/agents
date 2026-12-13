@@ -15,22 +15,29 @@ var skippedHealthPaths = map[string]struct{}{
 }
 
 // AccessLog 使用 slog 记录 HTTP 访问日志，不记录 query，也跳过健康检查端点。
-// 应在 Recovery 之前注册。这样下游 handler 发生 panic 时，内层 Recovery 会先捕获
-// panic 并处理响应，随后 c.Next() 正常返回，访问日志才能读到处理后的状态码。
-// 反过来注册时，panic 会先跳过 c.Next() 后的日志代码，再由外层 Recovery 捕获。
+// 在 Recovery 之前注册，以便记录恢复后的状态或已中断的响应。
 func AccessLog(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
+		completed := false
+		defer func() {
+			// 写入前中止时没有实际状态码，不能记录 Gin 默认的 200。
+			if !completed && !c.Writer.Written() {
+				return
+			}
+			if _, skip := skippedHealthPaths[c.FullPath()]; skip {
+				return
+			}
+			attrs := requestAttrs(c, c.Writer.Status())
+			attrs = append(attrs, "latency_ms", time.Since(start).Milliseconds())
+			if !completed {
+				attrs = append(attrs, "aborted", true)
+			}
+			logger.InfoContext(c.Request.Context(), "http request", attrs...)
+		}()
 
-		// c.Next() 执行后续中间件和路由 handler。返回后再读取状态码并计算耗时。
 		c.Next()
-
-		if _, skip := skippedHealthPaths[c.FullPath()]; skip {
-			return
-		}
-		attrs := requestAttrs(c, c.Writer.Status())
-		attrs = append(attrs, "latency_ms", time.Since(start).Milliseconds())
-		logger.InfoContext(c.Request.Context(), "http request", attrs...)
+		completed = true
 	}
 }
 

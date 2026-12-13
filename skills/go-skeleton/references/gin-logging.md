@@ -15,7 +15,7 @@ r.Use(
 )
 ```
 
-RequestID 在最外层关联请求。AccessLog 在 Recovery 外层，按最终状态记录 Info，跳过健康检查和查询字符串。Recovery 只记录异常类型和堆栈，不输出 panic 原文。响应尚未提交时返回通用 JSON 500，已写入时保留实际状态和响应体，记录 response_written。不要再叠加 Gin 自带的日志或恢复中间件。
+RequestID 在最外层关联请求。AccessLog 在 Recovery 外层，按实际状态记录 Info，跳过健康检查和查询字符串。Recovery 记录异常类型和堆栈，不输出 panic 原文。响应尚未提交时返回通用 JSON 500，已经写出时中断传输，访问日志标记 `aborted=true`。不要再叠加 Gin 自带的日志或恢复中间件。
 
 ## 请求关联
 

@@ -36,8 +36,9 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 			logger.ErrorContext(c.Request.Context(), "panic recovered", attrs...)
 
 			if written {
+				// 正常返回会让 net/http 将残缺的响应标记为传输完成。
 				c.Abort()
-				return
+				panic(http.ErrAbortHandler)
 			}
 			c.Header("Content-Length", "")
 			c.Header("Content-Type", "")
