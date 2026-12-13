@@ -12,8 +12,8 @@ tests/
     ├── pyproject.toml         # Python 测试依赖与 pytest 配置
     ├── conftest.py            # HTTP 客户端、认证与测试数据等共享 fixture
     ├── test_user_profile.py   # 用户资料接口场景
-    ├── test_order_create.py   # 订单创建接口场景
-    ├── test_order_flow.py     # 跨接口、跨模块的订单业务流程
+    ├── test_health.py         # 探针与依赖状态
+    ├── test_request_id.py     # 请求标识的生成与传递
     └── testdata/              # 请求样例与初始化数据
 ```
 

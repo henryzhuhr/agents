@@ -3,6 +3,7 @@ package router
 import (
 	"github.com/gin-gonic/gin"
 
+	userhandler "example.com/gin-layout/internal/server/http/handler/user"
 	"example.com/gin-layout/internal/svc"
 	middleware "example.com/gin-layout/pkg/middleware/gin"
 )
@@ -20,8 +21,6 @@ func New(svcCtx *svc.ServiceContext) (*gin.Engine, error) {
 	}
 	registerHealthRoutes(engine, svcCtx)
 
-	baseAPI := engine.Group("/api/v1")
-	registerUserRoutes(baseAPI, svcCtx)
-	registerOrderRoutes(baseAPI, svcCtx)
+	engine.GET("/api/v1/users/:id", userhandler.NewProfileHandler(svcCtx))
 	return engine, nil
 }

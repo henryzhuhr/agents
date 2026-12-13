@@ -18,7 +18,7 @@ func Recovery(logger *slog.Logger) grpc.UnaryServerInterceptor {
 			if recovered := recover(); recovered != nil {
 				logger.ErrorContext(ctx, "grpc panic recovered",
 					"method", info.FullMethod, "code", codes.Internal.String(),
-					"error", fmt.Sprint(recovered), "stack", string(debug.Stack()))
+					"error", "panic", "panic_type", fmt.Sprintf("%T", recovered), "stack", string(debug.Stack()))
 				resp = nil
 				err = status.Error(codes.Internal, "internal server error")
 			}

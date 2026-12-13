@@ -18,10 +18,14 @@ func registerHealthRoutes(engine *gin.Engine, svcCtx *svc.ServiceContext) {
 	liveness := func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	}
-	// liveness 与 startup 只表示进程已启动；readyz 才检查数据库依赖。
+	// 没有外部依赖时，进程能响应请求就已就绪。
 	engine.GET("/healthz", liveness)
 	engine.GET("/livez", liveness)
 	engine.GET("/startupz", liveness)
+	if svcCtx.Health == nil {
+		engine.GET("/readyz", liveness)
+		return
+	}
 	engine.GET("/readyz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), readinessTimeout)
 		defer cancel()

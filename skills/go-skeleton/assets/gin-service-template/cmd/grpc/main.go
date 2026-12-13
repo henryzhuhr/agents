@@ -11,25 +11,13 @@ import (
 	"syscall"
 	"time"
 
-	"google.golang.org/grpc"
-
+	"example.com/gin-layout/internal/server/grpc"
 	userhandler "example.com/gin-layout/internal/server/grpc/handler/user"
-	"example.com/gin-layout/internal/server/grpc/interceptor"
-	userservice "example.com/gin-layout/internal/service/user"
 	"example.com/gin-layout/internal/store/memory"
-	pb "example.com/gin-layout/pkg/grpc/user/v1"
 	"example.com/gin-layout/pkg/logger"
 )
 
-func demoUsers() memory.Users {
-	return memory.Users{1: {ID: 1, Name: "Alice"}}
-}
-
-func serve(ctx context.Context, l net.Listener, log *slog.Logger, users userservice.Reader) error {
-	s := grpc.NewServer(grpc.ChainUnaryInterceptor(interceptor.AccessLog(log), interceptor.Recovery(log)))
-	pb.RegisterUserServiceServer(s, &userhandler.Server{
-		Users: users, Logger: log,
-	})
+func serve(ctx context.Context, s *grpcserver.Server, l net.Listener) error {
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(l) }()
 	select {
@@ -38,14 +26,9 @@ func serve(ctx context.Context, l net.Listener, log *slog.Logger, users userserv
 	case <-ctx.Done():
 	}
 	const grace = 5 * time.Second
-	timer := time.AfterFunc(grace, s.Stop)
-	defer timer.Stop()
-	s.GracefulStop()
-	err := <-done
-	if errors.Is(err, grpc.ErrServerStopped) {
-		return nil
-	}
-	return err
+	shutdown, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	return errors.Join(s.Shutdown(shutdown), <-done)
 }
 
 func run() (err error) {
@@ -60,12 +43,13 @@ func run() (err error) {
 	if addr == "" {
 		addr = "127.0.0.1:9090"
 	}
-	l, err := net.Listen("tcp", addr)
+	s := grpcserver.New(addr, &userhandler.Server{Users: memory.DemoUsers(), Logger: log})
+	l, err := s.Listen()
 	if err != nil {
 		return err
 	}
 	log.Info("gRPC listening", "address", l.Addr().String())
-	return serve(ctx, l, log, demoUsers())
+	return serve(ctx, s, l)
 }
 
 func main() {

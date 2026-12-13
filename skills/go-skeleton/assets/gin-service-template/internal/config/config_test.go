@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -33,7 +34,7 @@ func TestSingleDocument(t *testing.T) {
 func TestExampleConfig(t *testing.T) {
 	t.Setenv("CONFIG_FILE", "../../configs/config.example.yaml")
 	cfg, err := Load()
-	if err != nil || cfg.Infra.MySQL.Database != "gin_layout" || cfg.GRPC.Addr == "" {
+	if err != nil || cfg.Infra != (InfraConfig{}) || cfg.HTTP.Addr == "" || cfg.GRPC.Addr != "" {
 		t.Fatalf("example config failed validation: %v", err)
 	}
 }
@@ -64,5 +65,22 @@ func TestDurationDefaults(t *testing.T) {
 	cfg, err := loadYAML(t, "infra:\n  redis:\n    ping_timeout: 0s")
 	if err != nil || cfg.Infra.Redis == nil || cfg.Infra.Redis.PingTimeout != 0 {
 		t.Fatalf("zero should request the default timeout: %v", err)
+	}
+}
+
+func TestConfigErrorsHideValues(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"infra:\n  mysql:\n    port: secret", "line 3"},
+		{"infra:\n  redis:\n    ping_timeout: secret", "line 3"},
+		{"infra:\n  secret: true", "line 2"},
+		{"log_level: secret", "log_level"},
+		{"http:\n  addr: secret", "http.addr"},
+		{"grpc:\n  addr: secret", "grpc.addr"},
+		{"http: {}\n---\nsecret: [", "trailing config"},
+	} {
+		_, err := loadYAML(t, tc.input)
+		if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("expected redacted error with %q, got %v", tc.want, err)
+		}
 	}
 }

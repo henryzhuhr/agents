@@ -20,11 +20,13 @@ import (
 )
 
 const (
-	mysqlDefaultPort       = 3306                   // 默认端口
-	defaultMaxOpenConns    = 20                     // 默认连接池最大连接数
-	defaultMaxIdleConns    = 5                      // 默认连接池最大空闲连接数
-	defaultConnMaxLifetime = 3 * time.Minute        // 默认连接最大复用时长
-	defaultPingTimeout     = 3 * time.Second        // 默认启动 Ping 超时
+	mysqlDefaultPort       = 3306            // 默认端口
+	defaultMaxOpenConns    = 20              // 默认连接池最大连接数
+	defaultMaxIdleConns    = 5               // 默认连接池最大空闲连接数
+	defaultConnMaxLifetime = 3 * time.Minute // 默认连接最大复用时长
+	defaultPingTimeout     = 3 * time.Second // 默认启动 Ping 超时
+	defaultDialTimeout     = 3 * time.Second
+	defaultIOTimeout       = 5 * time.Second
 	slowQueryThreshold     = 200 * time.Millisecond // GORM 慢查询阈值
 )
 
@@ -96,6 +98,19 @@ type mysqlResource struct {
 
 var _ infra.Resource[*gorm.DB] = (*mysqlResource)(nil)
 
+// WrapMySQL 在驱动边界提取错误码，协议层无需导入 MySQL 驱动。
+func WrapMySQL(operation string, err error) error {
+	return diagnostic.Wrap(operation, mysqlSummary(err), err)
+}
+
+func mysqlSummary(err error) string {
+	var driverErr *mysqldriver.MySQLError
+	if errors.As(err, &driverErr) {
+		return fmt.Sprintf("mysql error %d", driverErr.Number)
+	}
+	return diagnostic.Summary(err)
+}
+
 // mysqlLogger 避免 GORM Scan 的进程级记录器将 SQL 参数写入实例日志。
 type mysqlLogger struct {
 	gormlogger.Interface
@@ -117,7 +132,7 @@ func (l mysqlLogger) Trace(ctx context.Context, begin time.Time, trace func() (s
 		if l.level >= gormlogger.Error && l.log.Enabled(ctx, slog.LevelDebug) {
 			_, rows := trace()
 			l.log.DebugContext(ctx, "database query failed",
-				"duration", time.Since(begin), "rows", rows, "error", diagnostic.Summary(err))
+				"duration", time.Since(begin), "rows", rows, "error", mysqlSummary(err))
 		}
 		return
 	}
@@ -143,6 +158,32 @@ func NewQueryLogger(logger *slog.Logger) gormlogger.Interface {
 	return mysqlLogger{Interface: gormLogger, log: logger, level: gormlogger.Warn}
 }
 
+// driverConfig 对连接、读写设置独立上限。事务提交等驱动操作不一定受请求 Context 控制。
+func (c MySQLConfig) driverConfig() (*mysqldriver.Config, error) {
+	cfg := mysqldriver.NewConfig()
+	cfg.User, cfg.Passwd, cfg.DBName = c.User, c.Password, c.Database
+	cfg.Net, cfg.Addr = "tcp", net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
+	cfg.ParseTime, cfg.Loc, cfg.Params = true, time.Local, c.Params
+	// 使用驱动解析 params 中的选项，避免把连接参数作为会话变量发送。
+	parsed, err := mysqldriver.ParseDSN(cfg.FormatDSN())
+	if err != nil {
+		return nil, WrapMySQL("parse mysql connection options", err)
+	}
+	if parsed.Timeout < 0 || parsed.ReadTimeout < 0 || parsed.WriteTimeout < 0 {
+		return nil, errors.New("mysql connection timeouts must not be negative")
+	}
+	if parsed.Timeout == 0 {
+		parsed.Timeout = defaultDialTimeout
+	}
+	if parsed.ReadTimeout == 0 {
+		parsed.ReadTimeout = defaultIOTimeout
+	}
+	if parsed.WriteTimeout == 0 {
+		parsed.WriteTimeout = defaultIOTimeout
+	}
+	return parsed, nil
+}
+
 // NewMySQL 校验连接参数、补全默认值并返回已通过 Ping 的 GORM 资源。
 // logger 用于记录数据库诊断日志，调用方负责关闭返回的资源。
 func NewMySQL(ctx context.Context, cfg MySQLConfig, logger *slog.Logger) (infra.Resource[*gorm.DB], error) {
@@ -154,29 +195,15 @@ func NewMySQL(ctx context.Context, cfg MySQLConfig, logger *slog.Logger) (infra.
 	// 补全默认值。
 	cfg.applyDefaults()
 
-	// 构造驱动配置，并将诊断日志接入应用日志器。
-	driverCfg := mysqldriver.Config{
-		User:                 cfg.User,
-		Passwd:               cfg.Password,
-		Net:                  "tcp",
-		Addr:                 net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-		DBName:               cfg.Database,
-		Params:               cfg.Params,
-		ParseTime:            true,
-		Loc:                  time.Local,
-		AllowNativePasswords: true,
-	}
-
-	// 解析 params 中的驱动连接选项。
-	parsedConfig, err := mysqldriver.ParseDSN(driverCfg.FormatDSN())
+	parsedConfig, err := cfg.driverConfig()
 	if err != nil {
-		return nil, diagnostic.Wrap("parse mysql connection options", err)
+		return nil, err
 	}
 	dbLogger := logger.With("component", "mysql")
 	parsedConfig.Logger = slog.NewLogLogger(dbLogger.Handler(), slog.LevelWarn)
 	connector, err := mysqldriver.NewConnector(parsedConfig)
 	if err != nil {
-		return nil, diagnostic.Wrap("create mysql connector", err)
+		return nil, WrapMySQL("create mysql connector", err)
 	}
 	sqlDB := sql.OpenDB(connector)
 
@@ -189,7 +216,7 @@ func NewMySQL(ctx context.Context, cfg MySQLConfig, logger *slog.Logger) (infra.
 	}), &gorm.Config{DisableAutomaticPing: true, Logger: NewQueryLogger(dbLogger)})
 	if err != nil {
 		_ = sqlDB.Close()
-		return nil, diagnostic.Wrap("open mysql", err)
+		return nil, WrapMySQL("open mysql", err)
 	}
 
 	// 设置连接池限制。
@@ -203,7 +230,7 @@ func NewMySQL(ctx context.Context, cfg MySQLConfig, logger *slog.Logger) (infra.
 	defer cancel()
 	if err := resource.Ping(pingCtx); err != nil {
 		_ = resource.Close()
-		return nil, diagnostic.Wrap("ping mysql", err)
+		return nil, err
 	}
 	return resource, nil
 }
@@ -228,5 +255,8 @@ func (r *mysqlResource) Ping(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("get sql.DB: %w", err)
 	}
-	return pool.PingContext(ctx)
+	if err := pool.PingContext(ctx); err != nil {
+		return WrapMySQL("ping mysql", err)
+	}
+	return nil
 }

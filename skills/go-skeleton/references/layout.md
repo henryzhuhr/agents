@@ -7,7 +7,7 @@ project/
 ├── cmd/              # 按需设置 cmd/api、cmd/worker 等入口，小工具可直接用 main.go
 ├── internal/         # 应用装配、业务代码和基础设施
 │   ├── app/          # 启动与资源生命周期
-│   ├── svc/          # Service 共享依赖与运行配置
+│   ├── svc/          # 按需：入口共享的依赖
 │   ├── config/       # 配置加载与校验
 │   ├── server/       # HTTP 与可选 gRPC 的生命周期和协议入口
 │   ├── service/      # 业务用例与规则
@@ -38,7 +38,7 @@ project/
 | `cmd/` | Go 官方模块布局指南介绍的可执行程序目录惯例，并非编译器要求 |
 | `internal/` | Go 工具链支持的包导入访问限制，适合应用内部代码 |
 | `pkg/` | 部分社区项目采用的可选目录；无对外复用需求时不创建，也不会自动使包成为公共 API |
-| `server/http/` 下的 `handler/`、`router/` 和 `middleware/` | 对 HTTP 处理、路由注册和 Gin 中间件职责的组织选择，目录名称由项目决定 |
+| `internal/server/http/{handler,router}/` 与 `pkg/middleware/gin/` | 对 HTTP 处理、路由注册和 Gin 中间件职责的组织选择，目录名称由项目决定 |
 | `service/`、`store/` | 分层架构与仓储模式的应用，帮助分离业务规则和存储实现 |
 | `migrations/` | 数据库迁移文件的组织选择，按项目迁移工具约定使用 |
 

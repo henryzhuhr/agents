@@ -1,6 +1,7 @@
 package ginmiddleware
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -49,6 +50,8 @@ func TestHTTPLogging(t *testing.T) {
 			}
 			engine.GET("/users/:id", func(c *gin.Context) {
 				if tt.panicHandler {
+					c.Header("Content-Length", "1")
+					c.Header("Content-Type", "text/plain")
 					panic("private panic detail")
 				}
 				c.Status(http.StatusOK)
@@ -91,7 +94,8 @@ func TestHTTPLogging(t *testing.T) {
 				}
 				if entry.Level == zapcore.ErrorLevel {
 					errors++
-					if fields["stack"] == "" || fields["error"] != "private panic detail" {
+					if fields["stack"] == "" || fields["error"] != "panic" || fields["panic_type"] != "string" ||
+						fields["response_written"] != false || strings.Contains(fmt.Sprint(fields), "private panic detail") {
 						t.Fatal(fields)
 					}
 				}
@@ -100,7 +104,8 @@ func TestHTTPLogging(t *testing.T) {
 				t.Fatalf("access count=%d", accessCount)
 			}
 			if tt.panicHandler {
-				if errors != 1 || response.Body.String() != `{"error":"internal server error"}` {
+				if errors != 1 || response.Body.String() != `{"error":"internal server error"}` ||
+					response.Header().Get("Content-Length") != "" || !strings.HasPrefix(response.Header().Get("Content-Type"), "application/json") {
 					t.Fatalf("panic errors=%d response=%s", errors, response.Body)
 				}
 			} else if errors != 0 {
@@ -165,4 +170,48 @@ func TestRequestContextIsolation(t *testing.T) {
 	if logger.ContextAttrs(parent)[1].Value.String() != "previous" {
 		t.Fatal("parent context modified")
 	}
+}
+
+func TestRecoveryAfterWrite(t *testing.T) {
+	for _, flush := range []bool{false, true} {
+		t.Run(fmt.Sprintf("flush=%t", flush), func(t *testing.T) {
+			core, logs := observer.New(zapcore.InfoLevel)
+			log := slog.New(handler.NewZap(core, handler.Options{}))
+			engine := gin.New()
+			engine.Use(RequestID(), AccessLog(log), Recovery(log))
+			engine.GET("/data", func(c *gin.Context) {
+				c.String(http.StatusAccepted, "partial")
+				if flush {
+					c.Writer.Flush()
+				}
+				panic(fmt.Errorf("private-marker"))
+			})
+			w := httptest.NewRecorder()
+			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/data", nil))
+			if w.Code != http.StatusAccepted || w.Body.String() != "partial" {
+				t.Fatalf("response changed: %d %q", w.Code, w.Body.String())
+			}
+			entries := logs.All()
+			if len(entries) != 2 || entries[0].ContextMap()["response_written"] != true || entries[1].Message != "http request" {
+				t.Fatal(entries)
+			}
+			for _, e := range entries {
+				if e.ContextMap()["status"] != int64(http.StatusAccepted) || strings.Contains(fmt.Sprint(e.ContextMap()), "private-marker") {
+					t.Fatal(e)
+				}
+			}
+		})
+	}
+}
+
+func TestRecoveryPreservesHTTPAbort(t *testing.T) {
+	r := gin.New()
+	r.Use(Recovery(slog.Default()))
+	r.GET("/", func(*gin.Context) { panic(http.ErrAbortHandler) })
+	defer func() {
+		if err, ok := recover().(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
+			t.Error("expected net/http abort")
+		}
+	}()
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 }

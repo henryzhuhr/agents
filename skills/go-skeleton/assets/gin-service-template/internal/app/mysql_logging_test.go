@@ -1,9 +1,8 @@
-package router_test
+package app_test
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	mysqldriver "github.com/go-sql-driver/mysql"
-	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gorm.io/driver/mysql"
@@ -25,12 +23,6 @@ import (
 	"example.com/gin-layout/pkg/logger"
 	"example.com/gin-layout/pkg/logger/handler"
 )
-
-type unavailableCache struct{ redis.UniversalClient }
-
-func (unavailableCache) Get(context.Context, string) *redis.StringCmd {
-	return redis.NewStringResult("", errors.New("private-marker redis"))
-}
 
 func TestRequestDiagnostics(t *testing.T) {
 	var buf bytes.Buffer
@@ -50,8 +42,8 @@ func TestRequestDiagnostics(t *testing.T) {
 	mock.ExpectQuery("SELECT .* FROM `t_user`").WillReturnError(driverErr)
 	engine, err := router.New(&svc.ServiceContext{
 		Logger: log,
-		Store:  svc.Stores{User: store.NewCachedUserStore(store.NewUserStore(db), unavailableCache{}, log)},
-		Health: func(context.Context) error { return driverErr },
+		Users:  store.NewUserStore(db),
+		Health: func(context.Context) error { return database.WrapMySQL("ping mysql", driverErr) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +53,7 @@ func TestRequestDiagnostics(t *testing.T) {
 		want     int
 		messages []string
 	}{
-		{"/api/v1/users/42", http.StatusInternalServerError, []string{"read user cache", "database query failed", "load user profile", "http request"}},
+		{"/api/v1/users/42", http.StatusInternalServerError, []string{"database query failed", "load user profile", "http request"}},
 		{"/readyz", http.StatusServiceUnavailable, []string{"readiness check failed"}},
 	} {
 		buf.Reset()

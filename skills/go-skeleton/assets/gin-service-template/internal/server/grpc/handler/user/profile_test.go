@@ -1,4 +1,4 @@
-package server
+package user_test
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-sql-driver/mysql"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -31,7 +30,7 @@ func TestProfileFailureDetails(t *testing.T) {
 		want    codes.Code
 		summary string
 	}{
-		{&mysql.MySQLError{Number: 1205, Message: "private-marker"}, codes.Internal, "mysql error 1205"},
+		{diagnostic.Wrap("query user", "mysql error 1205", errors.New("private-marker")), codes.Internal, "mysql error 1205"},
 		{errors.New("private-marker"), codes.Internal, "internal error"},
 		{context.Canceled, codes.Canceled, ""},
 		{context.DeadlineExceeded, codes.DeadlineExceeded, ""},
@@ -39,9 +38,8 @@ func TestProfileFailureDetails(t *testing.T) {
 	} {
 		var logs bytes.Buffer
 		s := &userhandler.Server{
-			Logger:       slog.New(slog.NewJSONHandler(&logs, nil)),
-			Users:        failedUserStore{tc.err},
-			ErrorSummary: diagnostic.Summary,
+			Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
+			Users:  failedUserStore{tc.err},
 		}
 		_, err := s.GetProfile(t.Context(), &userv1.GetProfileRequest{Id: 1})
 		if status.Code(err) != tc.want || strings.Contains(status.Convert(err).Message()+logs.String(), "private-marker") {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -45,39 +47,44 @@ func (c *RedisConfig) applyDefaults() {
 	}
 }
 
-// validate 检查模式及其配置。
-func (c RedisConfig) validate() error {
+// validate 在安装进程级日志前校验配置。单节点模式同时返回解析好的连接参数。
+func (c RedisConfig) validate() (*redis.Options, error) {
 	switch c.Mode {
 	case "standalone":
 		if len(c.Addrs) != 0 || c.MasterName != "" || c.Username != "" || c.Password != "" || c.SentinelUsername != "" || c.SentinelPassword != "" || c.DB != 0 {
-			return fmt.Errorf("standalone redis uses url for connection settings")
+			return nil, fmt.Errorf("standalone redis uses url for connection settings")
 		}
-		if _, err := redis.ParseURL(c.URL); err != nil {
-			return fmt.Errorf("invalid infra.redis.url")
+		options, err := redis.ParseURL(c.URL)
+		// go-redis 对非正数跳过 SELECT，负数会意外连到 DB 0。
+		if err != nil || options.DB < 0 {
+			return nil, fmt.Errorf("invalid infra.redis.url")
 		}
+		options.ContextTimeoutEnabled = true
+		return options, nil
 	case "cluster", "sentinel":
 		if c.URL != "" || len(c.Addrs) == 0 {
-			return fmt.Errorf("redis %s requires addrs and does not use url", c.Mode)
+			return nil, fmt.Errorf("redis %s requires addrs and does not use url", c.Mode)
 		}
 		for _, addr := range c.Addrs {
 			host, port, err := net.SplitHostPort(addr)
-			if err != nil || host == "" || port == "" {
-				return fmt.Errorf("invalid infra.redis.addrs")
+			number, portErr := strconv.ParseUint(port, 10, 16)
+			if err != nil || host == "" || strings.ContainsAny(host, "@/\\?# \r\n\t") || portErr != nil || number == 0 {
+				return nil, fmt.Errorf("invalid infra.redis.addrs")
 			}
 		}
 		if c.DB < 0 {
-			return fmt.Errorf("infra.redis.db must not be negative")
+			return nil, fmt.Errorf("infra.redis.db must not be negative")
 		}
 		if c.Mode == "cluster" && (c.DB != 0 || c.MasterName != "" || c.SentinelUsername != "" || c.SentinelPassword != "") {
-			return fmt.Errorf("redis cluster does not support db or sentinel settings")
+			return nil, fmt.Errorf("redis cluster does not support db or sentinel settings")
 		}
 		if c.Mode == "sentinel" && c.MasterName == "" {
-			return fmt.Errorf("redis sentinel requires master_name")
+			return nil, fmt.Errorf("redis sentinel requires master_name")
 		}
 	default:
-		return fmt.Errorf("unsupported infra.redis.mode")
+		return nil, fmt.Errorf("unsupported infra.redis.mode")
 	}
-	return nil
+	return nil, nil
 }
 
 type redisResource struct {
@@ -100,7 +107,8 @@ func (l redisLogger) Printf(ctx context.Context, format string, args ...any) {
 func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.Resource[redis.UniversalClient], error) {
 	// 补全默认值并校验配置。
 	cfg.applyDefaults()
-	if err := cfg.validate(); err != nil {
+	options, err := cfg.validate()
+	if err != nil {
 		return nil, err
 	}
 
@@ -115,11 +123,6 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 	var client redis.UniversalClient
 	switch cfg.Mode {
 	case "standalone":
-		options, err := redis.ParseURL(cfg.URL)
-		if err != nil {
-			return nil, fmt.Errorf("invalid infra.redis.url")
-		}
-		options.ContextTimeoutEnabled = true
 		client = redis.NewClient(options)
 	case "cluster":
 		client = redis.NewClusterClient(&redis.ClusterOptions{

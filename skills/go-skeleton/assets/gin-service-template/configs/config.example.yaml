@@ -1,58 +1,30 @@
-# 本地开发配置示例。复制为 configs/config.yaml 后按需修改。
 http:
   addr: 127.0.0.1:8080
-
-grpc:
-  addr: 127.0.0.1:9090 # 省略或留空时只启用 HTTP
-
-user:
-  cache_enabled: false # 启用时同时配置 infra.redis
-
-infra:
-  mysql:
-    host: 127.0.0.1
-    port: 3307
-    user: root
-    password: root
-    database: gin_layout
-    params:
-      charset: utf8mb4
-      # lock_wait_timeout: "2"  # API 连接的元数据锁单次等待上限，单位为秒
-    pool:
-      max_open_conns: 20
-      max_idle_conns: 5
-      conn_max_lifetime: 3m
-      ping_timeout: 3s
-
-  # 取消对应配置段的注释可启用资源，Docker Compose 中的可选服务使用下列宿主机端口。
-  # redis:
-  #   mode: standalone
-  #   url: redis://127.0.0.1:16379/0
-  #   ping_timeout: 3s
-  # Redis Cluster 示例（选择 cluster 时移除 url）
-  # redis:
-  #   mode: cluster
-  #   addrs: ["127.0.0.1:7000", "127.0.0.1:7001"]
-  #   username: ""
-  #   password: ""
-  # Redis Sentinel 示例（选择 sentinel 时移除 url）
-  # redis:
-  #   mode: sentinel
-  #   addrs: ["127.0.0.1:26379"]
-  #   master_name: mymaster
-  #   username: ""
-  #   password: ""
-  #   sentinel_username: ""
-  #   sentinel_password: ""
-  #   db: 0
-  # kafka:
-  #   # 多个地址作为集群种子节点，客户端会发现其他 broker。
-  #   brokers: ["127.0.0.1:19092"]
-  #   ping_timeout: 3s
-  # rabbitmq:
-  #   url: amqp://gin:gin-local@127.0.0.1:5673/
-  #   connect_timeout: 3s
-  # RabbitMQ 集群也可用 urls 配置多个节点，代替 url。
-  #   urls: ["amqp://user:password@node1:5672/", "amqp://user:password@node2:5672/"]
-
 log_level: info
+
+# 按需启用 gRPC，同一进程共享用户查询。
+# grpc:
+#   addr: 127.0.0.1:9090
+
+# 默认使用只读内存用户。启用 MySQL 后从 t_user 查询，不回退到内存。
+# 选择需要的组件，取消 infra 和相应子段的注释。地址对应本地 Compose。
+# infra:
+#   mysql:
+#     host: 127.0.0.1
+#     port: 3307
+#     user: root
+#     password: root
+#     database: gin_layout
+#     params:
+#       charset: utf8mb4
+#     pool:
+#       max_open_conns: 20
+#       max_idle_conns: 5
+#       conn_max_lifetime: 3m
+#       ping_timeout: 3s
+#   redis:
+#     url: redis://127.0.0.1:16379/0
+#   kafka:
+#     brokers: ["127.0.0.1:19092"]
+#   rabbitmq:
+#     url: amqp://gin:gin-local@127.0.0.1:5673/

@@ -3,10 +3,10 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"gorm.io/gorm"
 
+	"example.com/gin-layout/internal/infra/database"
 	"example.com/gin-layout/internal/model"
 )
 
@@ -20,33 +20,24 @@ type userRow struct {
 
 func (userRow) TableName() string { return tableNameUser }
 
-// UserStore 描述用户存储能力。
-type UserStore interface {
-	// GetByID 返回用户实体副本，未找到时返回 model.ErrUserNotFound。
-	//
-	// 返回实体值而不是指针：查询结果要么是实体、要么是错误，调用方无需判空；
-	// User 只含值字段，复制成本很低，返回副本也不会暴露仓储内部状态。
-	GetByID(ctx context.Context, id uint64) (model.User, error)
-}
-
-type userStore struct {
+// UserStore 复用应用的 MySQL 连接池，按主键查询用户。
+type UserStore struct {
 	db *gorm.DB
 }
 
-// NewUserStore 使用已有数据库连接创建用户仓储。
-func NewUserStore(db *gorm.DB) UserStore {
-	return &userStore{db: db}
+func NewUserStore(db *gorm.DB) *UserStore {
+	return &UserStore{db: db}
 }
 
-// GetByID implements [UserStore.GetByID].
-func (r *userStore) GetByID(ctx context.Context, id uint64) (model.User, error) {
+// GetByID implements [example.com/gin-layout/internal/service/user.Reader.GetByID].
+func (r *UserStore) GetByID(ctx context.Context, id uint64) (model.User, error) {
 	var row userRow
 	err := r.db.WithContext(ctx).Where("id = ?", id).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return model.User{}, model.ErrUserNotFound
 	}
 	if err != nil {
-		return model.User{}, fmt.Errorf("query user %d: %w", id, err)
+		return model.User{}, database.WrapMySQL("query user", err)
 	}
 	return model.User{ID: row.ID, Name: row.Name}, nil
 }

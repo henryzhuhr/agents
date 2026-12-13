@@ -24,11 +24,11 @@ func NewProfileHandler(svcCtx *svc.ServiceContext) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 		id, err := strconv.ParseUint(c.Param("id"), 10, 64)
-		if err != nil || id == 0 {
+		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user ID"})
 			return
 		}
-		profileService := userservice.NewProfileService(ctx, svcCtx.Store.User)
+		profileService := userservice.NewProfileService(ctx, svcCtx.Users)
 		user, err := profileService.Get(id)
 		if err != nil {
 			switch {

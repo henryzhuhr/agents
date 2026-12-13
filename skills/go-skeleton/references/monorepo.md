@@ -47,7 +47,7 @@ project/
 - 按[初始化与裁剪](scaffolding.md)选取组件。将进程信号和退出码处理放在 `cmd/<服务>/main.go`，调用同名应用包的 `Run(ctx context.Context) error`。每个 main 只启动自己的服务。
 - 把配置加载、日志初始化和模板 `internal/app` 的装配逻辑放在 `app/<服务>/<服务>.go`。该包负责监听、停机、启动失败清理和最后刷新日志。根目录入口和兄弟服务都不能导入 `app/<服务>/internal/...`。
 - 将模板的 `internal/{config,svc,server,service,store,model}` 按需放到各自的 `app/<服务>/internal/`，同步调整 import 和测试中的迁移路径。每个进程独立持有配置、ServiceContext、监听器和连接池。迁移由对应服务的部署流程执行。
-- 模板的 `internal/mysqltest` 引用了应用配置和订单表，只供相应服务的集成测试使用。按服务选择迁移与开发数据目录，避免对不同服务的 SQL 做全仓库排序。共享的错误摘要和日志代码不要依赖某个服务的私有类型。
+- 按服务分别选择迁移、开发数据和集成测试，不把各服务的 SQL 放在一起排序。共享的诊断与日志代码不依赖服务私有类型。
 - 根目录保留一份公共日志库和 Gin 中间件。各应用创建自己的日志器，使用 `log.With("service", name)` 后注入，启用 Gin 的服务分别注册 RequestID、AccessLog 和 Recovery。共享资源构造函数不依赖服务私有包。
 - 服务间通过 HTTP 或 [gRPC 契约](grpc.md)交互，调用方在自己的应用内适配客户端。Go 允许导入兄弟服务的外层应用包，审查时仍需排除通过该包调用其他服务业务的情况。不要将私有 Store 或行模型移入共享包来绕过限制。
 

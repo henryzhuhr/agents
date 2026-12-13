@@ -18,12 +18,9 @@ import (
 const defaultPath = "configs/config.yaml"
 
 // Config 与 configs/config.yaml 的字段一一对应，是启动时加载的只读数据。
-// 整体放入 svc.ServiceContext.Config 供 Service 读取；模块配置增多或需要安全隔离时，
-// 再按业务拆分子结构（如 OrderConfig），不要新增汇总的 BusinessConfig。
 type Config struct {
 	HTTP     HTTPConfig  `yaml:"http"`
 	GRPC     GRPCConfig  `yaml:"grpc"`
-	User     UserConfig  `yaml:"user"`
 	Infra    InfraConfig `yaml:"infra"`
 	LogLevel LogLevel    `yaml:"log_level"`
 }
@@ -36,14 +33,9 @@ type GRPCConfig struct {
 	Addr string `yaml:"addr"`
 }
 
-// UserConfig 定义用户业务的运行选项。
-type UserConfig struct {
-	CacheEnabled bool `yaml:"cache_enabled"`
-}
-
-// InfraConfig 汇集外部基础设施配置；MySQL 之外的能力按需增加子段。
+// InfraConfig 只启用明确配置的资源。
 type InfraConfig struct {
-	MySQL    MySQLConfig     `yaml:"mysql"`
+	MySQL    *MySQLConfig    `yaml:"mysql"`
 	Redis    *RedisConfig    `yaml:"redis"`
 	Kafka    *KafkaConfig    `yaml:"kafka"`
 	RabbitMQ *RabbitMQConfig `yaml:"rabbitmq"`
@@ -109,7 +101,7 @@ func (l *LogLevel) UnmarshalYAML(node *yaml.Node) error {
 	case "error":
 		*l = LogLevel(slog.LevelError)
 	default:
-		return fmt.Errorf("log_level must be debug, info, warn or error")
+		return fmt.Errorf("line %d: %w", node.Line, errLogLevel)
 	}
 	return nil
 }
@@ -127,14 +119,34 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 		return nil
 	}
 	parsed, err := time.ParseDuration(strings.TrimSpace(raw))
-	if err != nil {
-		return err
-	}
-	if parsed < 0 {
-		return fmt.Errorf("duration must not be negative at line %d", node.Line)
+	if err != nil || parsed < 0 {
+		return fmt.Errorf("line %d: %w", node.Line, errDuration)
 	}
 	*d = Duration(parsed)
 	return nil
+}
+
+var (
+	errLogLevel = errors.New("log_level must be debug, info, warn or error")
+	errDuration = errors.New("expected a non-negative duration")
+)
+
+// YAML 的类型错误和语法错误可能包含配置值。只保留行号和已知的错误分类。
+func decodeError(err error) error {
+	if errors.Is(err, errLogLevel) || errors.Is(err, errDuration) {
+		return err
+	}
+	reason := "invalid YAML"
+	detail := strings.TrimPrefix(err.Error(), "yaml: ")
+	var fields *yaml.TypeError
+	if errors.As(err, &fields) && len(fields.Errors) > 0 {
+		reason, detail = "invalid config field or type", fields.Errors[0]
+	}
+	var line int
+	if n, _ := fmt.Sscanf(detail, "line %d:", &line); n == 1 && line > 0 {
+		return fmt.Errorf("line %d: %s", line, reason)
+	}
+	return errors.New(reason)
 }
 
 func Load() (Config, error) {
@@ -151,12 +163,12 @@ func Load() (Config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil {
-		return Config{}, fmt.Errorf("decode config %s: %w", path, err)
+		return Config{}, fmt.Errorf("decode config %s: %w", path, decodeError(err))
 	}
 	var extra yaml.Node
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err != nil {
-			return Config{}, fmt.Errorf("decode trailing config %s: %w", path, err)
+			return Config{}, fmt.Errorf("decode trailing config %s: %w", path, decodeError(err))
 		}
 		return Config{}, fmt.Errorf("config %s: expected a single YAML document", path)
 	}
@@ -175,12 +187,12 @@ func Load() (Config, error) {
 }
 
 func validateListenAddr(addr string) error {
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return err
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || strings.ContainsAny(host, "@/\\?# \r\n\t") {
+		return errors.New("expected host:port")
 	}
-	number, err := strconv.Atoi(port)
-	if err != nil || number < 1 || number > 65535 {
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 {
 		return fmt.Errorf("port must be between 1 and 65535")
 	}
 	return nil

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"testing"
 	"time"
 
@@ -14,13 +13,17 @@ import (
 	"google.golang.org/grpc/status"
 
 	"example.com/gin-layout/internal/model"
+	"example.com/gin-layout/internal/server/grpc"
+	userhandler "example.com/gin-layout/internal/server/grpc/handler/user"
 	userservice "example.com/gin-layout/internal/service/user"
+	"example.com/gin-layout/internal/store/memory"
 	pb "example.com/gin-layout/pkg/grpc/user/v1"
 )
 
 func standaloneClient(t *testing.T, users userservice.Reader) pb.UserServiceClient {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	s := grpcserver.New("127.0.0.1:0", &userhandler.Server{Users: users, Logger: slog.Default()})
+	l, err := s.Listen()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +40,7 @@ func standaloneClient(t *testing.T, users userservice.Reader) pb.UserServiceClie
 			t.Error("shutdown timed out")
 		}
 	})
-	go func() { done <- serve(ctx, l, slog.Default(), users) }()
+	go func() { done <- serve(ctx, s, l) }()
 	conn, err := grpc.NewClient(l.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +50,7 @@ func standaloneClient(t *testing.T, users userservice.Reader) pb.UserServiceClie
 }
 
 func TestStandalone(t *testing.T) {
-	client := standaloneClient(t, demoUsers())
+	client := standaloneClient(t, memory.DemoUsers())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for id, want := range map[uint64]codes.Code{0: codes.InvalidArgument, 1: codes.OK, 2: codes.NotFound} {

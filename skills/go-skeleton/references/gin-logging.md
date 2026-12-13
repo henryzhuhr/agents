@@ -15,7 +15,7 @@ r.Use(
 )
 ```
 
-RequestID 在最外层关联 HTTP 访问和错误日志。AccessLog 位于 Recovery 外层，panic 被处理后仍记录一次状态为 500 的访问日志。模板访问日志统一使用 Info；预期 401/404 不提升为 Warn，panic 由 Recovery 单独记录一次 Error 和堆栈，并返回通用 JSON 500。不要再叠加 `gin.Logger()` 或 `gin.Recovery()`，避免重复输出。服务专属的鉴权等中间件仍放在 `internal/server/http/middleware`。
+RequestID 在最外层关联请求。AccessLog 在 Recovery 外层，按最终状态记录 Info，跳过健康检查和查询字符串。Recovery 只记录异常类型和堆栈，不输出 panic 原文。响应尚未提交时返回通用 JSON 500，已写入时保留实际状态和响应体，记录 response_written。不要再叠加 Gin 自带的日志或恢复中间件。
 
 ## 请求关联
 

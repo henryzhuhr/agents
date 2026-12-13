@@ -55,3 +55,21 @@ func TestQueryDiagnostics(t *testing.T) {
 		t.Fatalf("unexpected query diagnostics: %s", got)
 	}
 }
+
+func TestMySQLDriverTimeouts(t *testing.T) {
+	cfg := MySQLConfig{Host: "127.0.0.1", User: "test", Database: "test"}
+	cfg.applyDefaults()
+	got, err := cfg.driverConfig()
+	if err != nil || got.Timeout <= 0 || got.ReadTimeout <= 0 || got.WriteTimeout <= 0 {
+		t.Fatal("missing finite driver timeouts", err)
+	}
+	cfg.Params = map[string]string{"timeout": "1s", "readTimeout": "7s", "writeTimeout": "4s"}
+	got, err = cfg.driverConfig()
+	if err != nil || got.Timeout != time.Second || got.ReadTimeout != 7*time.Second || got.WriteTimeout != 4*time.Second {
+		t.Fatal("driver timeouts not preserved", err)
+	}
+	cfg.Params["readTimeout"] = "-1s"
+	if _, err := cfg.driverConfig(); err == nil {
+		t.Fatal("negative timeout accepted")
+	}
+}

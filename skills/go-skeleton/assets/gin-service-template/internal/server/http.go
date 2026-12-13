@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"example.com/gin-layout/internal/diagnostic"
 	"example.com/gin-layout/internal/server/http/router"
 	"example.com/gin-layout/internal/svc"
 )
@@ -19,7 +20,7 @@ type HTTP struct {
 const (
 	httpReadHeaderTimeout = 5 * time.Second
 	httpReadTimeout       = 10 * time.Second
-	// 写入时限从读完请求头开始计时，需覆盖慢上传、下单（3 秒）、会话恢复和回包。
+	// 写入时限从读完请求头开始计时，为处理和回包留出时间。
 	httpWriteTimeout = httpReadTimeout + 5*time.Second
 	httpIdleTimeout  = 60 * time.Second
 )
@@ -42,7 +43,7 @@ func NewHTTP(addr string, svcCtx *svc.ServiceContext) (*HTTP, error) {
 func (s *HTTP) Listen() (net.Listener, error) {
 	listener, err := net.Listen("tcp", s.server.Addr)
 	if err != nil {
-		return nil, fmt.Errorf("listen HTTP %s: %w", s.server.Addr, err)
+		return nil, diagnostic.Wrap("listen HTTP", diagnostic.Summary(err), err)
 	}
 	return listener, nil
 }

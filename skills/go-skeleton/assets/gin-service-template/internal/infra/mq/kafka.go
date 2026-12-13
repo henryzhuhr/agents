@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/plugin/kslog"
 
+	"example.com/gin-layout/internal/diagnostic"
 	"example.com/gin-layout/internal/infra"
 )
 
@@ -42,6 +44,12 @@ var _ infra.Resource[*kgo.Client] = (*kafkaResource)(nil)
 func NewKafka(ctx context.Context, cfg KafkaConfig, logger *slog.Logger, opts ...kgo.Opt) (infra.Resource[*kgo.Client], error) {
 	// 补全默认配置。
 	cfg.applyDefaults()
+	// 客户端诊断会记录 broker 地址，禁止在地址中夹带凭据或 URL 参数。
+	for _, broker := range cfg.Brokers {
+		if broker == "" || strings.ContainsAny(broker, "@/\\?# \r\n\t") {
+			return nil, fmt.Errorf("invalid infra.kafka.brokers")
+		}
+	}
 
 	// 使用 broker 地址、日志器和调用方提供的选项创建客户端。
 	opts = append([]kgo.Opt{
@@ -50,7 +58,8 @@ func NewKafka(ctx context.Context, cfg KafkaConfig, logger *slog.Logger, opts ..
 	}, opts...)
 	client, err := kgo.NewClient(opts...)
 	if err != nil {
-		return nil, fmt.Errorf("create kafka client: %w", err)
+		// 客户端参数解析错误可能包含输入的原值。
+		return nil, diagnostic.Wrap("create kafka client", "invalid configuration", err)
 	}
 
 	// 在启动时探测 broker，失败时关闭客户端。

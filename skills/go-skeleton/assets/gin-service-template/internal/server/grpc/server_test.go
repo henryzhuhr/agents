@@ -1,7 +1,8 @@
-package server
+package grpcserver
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -17,7 +18,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	"example.com/gin-layout/internal/model"
-	"example.com/gin-layout/internal/svc"
+	userhandler "example.com/gin-layout/internal/server/grpc/handler/user"
 	userv1 "example.com/gin-layout/pkg/grpc/user/v1"
 	"example.com/gin-layout/pkg/logger/handler"
 )
@@ -33,9 +34,9 @@ func (panicUserStore) GetByID(_ context.Context, id uint64) (model.User, error) 
 
 func TestGRPCRecovery(t *testing.T) {
 	core, logs := observer.New(zapcore.InfoLevel)
-	server := NewGRPC("", &svc.ServiceContext{
+	server := New("", &userhandler.Server{
 		Logger: slog.New(handler.NewZap(core, handler.Options{})),
-		Store:  svc.Stores{User: panicUserStore{}},
+		Users:  panicUserStore{},
 	})
 	listener := bufconn.Listen(1 << 20)
 	done := make(chan error, 1)
@@ -74,7 +75,7 @@ func TestGRPCRecovery(t *testing.T) {
 	}
 	fields := entries[0].ContextMap()
 	stack, _ := fields["stack"].(string)
-	if fields["error"] != "private detail" || !strings.Contains(stack, "panicUserStore.GetByID") {
+	if fields["error"] != "panic" || fields["panic_type"] != "string" || strings.Contains(stack, "private detail") || !strings.Contains(stack, "panicUserStore.GetByID") {
 		t.Fatal(fields)
 	}
 	profile, err := client.GetProfile(ctx, &userv1.GetProfileRequest{Id: 2})
@@ -84,5 +85,45 @@ func TestGRPCRecovery(t *testing.T) {
 	_, err = client.GetProfile(ctx, &userv1.GetProfileRequest{})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("changed normal error: %v", err)
+	}
+}
+
+func TestShutdownDuringHandshake(t *testing.T) {
+	s := New("127.0.0.1:0", &userhandler.Server{Logger: slog.Default()})
+	listener, err := s.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(listener) }()
+	// 只读取第一帧，确认连接已被接收，故意不发送客户端前言。
+	conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
+	if err != nil {
+		s.server.Stop()
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(); s.server.Stop() }()
+	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var header [9]byte
+	if _, err := io.ReadFull(conn, header[:]); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- s.Shutdown(ctx) }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("unfinished handshake blocked shutdown")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

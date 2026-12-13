@@ -54,12 +54,11 @@ func start() int {
 }
 
 func run(cfg config.Config, logger *slog.Logger) error {
-	api, err := app.New(cfg, logger)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	api, err := app.New(ctx, cfg, logger)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	return api.Run(ctx)
 }

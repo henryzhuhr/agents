@@ -1,24 +1,48 @@
 package ginmiddleware
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/gin-gonic/gin"
 )
 
-// Recovery 捕获 panic，使用结构化日志记录并返回统一的 JSON 500。
+// Recovery 只在尚未提交响应时写入 JSON 500。日志不格式化 panic 的值。
 func Recovery(logger *slog.Logger) gin.HandlerFunc {
-	// 关闭 Gin 自带的 panic 日志，统一由结构化回调记录。
-	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
-		attrs := requestAttrs(c, http.StatusInternalServerError)
-		attrs = append(attrs,
-			"error", fmt.Sprint(recovered),
-			"stack", string(debug.Stack()),
-		)
-		logger.ErrorContext(c.Request.Context(), "panic recovered", attrs...)
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-	})
+	return func(c *gin.Context) {
+		defer func() {
+			recovered := recover()
+			if recovered == nil {
+				return
+			}
+			// 让 net/http 中止连接，避免把传输中断当作一次正常的 200。
+			if err, ok := recovered.(error); ok && (errors.Is(err, http.ErrAbortHandler) ||
+				errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)) {
+				panic(http.ErrAbortHandler)
+			}
+
+			written := c.Writer.Written()
+			status := http.StatusInternalServerError
+			if written {
+				status = c.Writer.Status()
+			}
+			attrs := requestAttrs(c, status)
+			attrs = append(attrs, "error", "panic", "panic_type", fmt.Sprintf("%T", recovered),
+				"response_written", written, "stack", string(debug.Stack()))
+			logger.ErrorContext(c.Request.Context(), "panic recovered", attrs...)
+
+			if written {
+				c.Abort()
+				return
+			}
+			c.Header("Content-Length", "")
+			c.Header("Content-Type", "")
+			c.AbortWithStatusJSON(status, gin.H{"error": "internal server error"})
+		}()
+		c.Next()
+	}
 }

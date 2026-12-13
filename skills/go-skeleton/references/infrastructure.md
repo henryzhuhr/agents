@@ -1,11 +1,17 @@
-# 连接配置与生命周期
+# 外部资源与生命周期
 
-- 基础设施构造函数使用各自包内定义的配置类型，由 `app` 将 YAML 配置转换为资源配置，资源实现不依赖 `internal/config`。构造函数统一返回 `infra.Resource[T]`。调用方通过 `Client()` 取得具体类型的客户端，由资源持有方调用 `Close()`。客户端诊断日志接入应用共享的 `slog.Logger`，进程级日志适配由资源构造函数在首次创建客户端前装配一次。
-- `internal/infra` 的默认地址、端口、超时等参数使用有意义的常量名。golangci-lint v2 在全项目启用 `mnd` 检查魔法数字，默认字符串仍需代码审查。
-- 配置类型负责自身默认值与校验，纯默认值方法命名为 `applyDefaults`，校验方法命名为 `validate`。资源构造函数按初始化阶段分组并使用共享日志器。
-- `Ping(ctx)` 探测依赖是否可用，资源已关闭时返回错误。资源仍打开且不支持远端探测时，返回 `nil`。`app` 将就绪所需的探测方法注入 `ServiceContext.Health`，探针调用时传入带超时的上下文。
-- `internal/app` 根据配置创建并复用客户端，通过构造函数注入实际使用方；负责启动失败时清理已创建资源，并在退出时按依赖顺序关闭。多种资源交给 `infra.Resources` 按登记的逆序关闭并汇总错误。就绪探测只检查关键依赖，启动要求与运行期降级策略分别决定。
+默认用内存运行。先看实际依赖，只打开要使用的组件。
 
-`app` 登记资源时显式选择是否为就绪检查的关键依赖。示例中 MySQL、已配置的 Kafka 和 RabbitMQ 是关键依赖；Redis 用作用户缓存时可降级，不参与就绪探测，否则默认是关键依赖。业务新增其他 Redis 用途时必须重新评估，不要单凭资源类型决定策略。可降级资源仍由资源管理器关闭，其自身 `Ping` 可供独立监控；当前所有已配置资源在启动时仍要求连接成功，不支持依赖离线启动。
+| 需求 | 参考 |
+| --- | --- |
+| MySQL 连接、超时、表映射 | [MySQL](mysql.md) |
+| Redis 单机、集群、哨兵或缓存策略 | [Redis](redis.md) |
+| 消息发布、消费与重试 | [消息边界](messaging.md)，再选 Kafka 或 RabbitMQ |
 
-具体客户端按需选择 [MySQL](mysql.md)、[Redis](redis.md)、[Kafka](kafka.md) 或 [RabbitMQ](rabbitmq.md)。涉及发布或消费时再查[消息边界](messaging.md)。
+[资源接口](../assets/gin-service-template/internal/infra/resource.go)提供 Client、Ping、Close。按组件选取实现及测试。Kafka 和 RabbitMQ 同在 `infra/mq`，只需要一个时只取对应文件。MySQL 和 Kafka 还使用[错误摘要](../assets/gin-service-template/internal/diagnostic/error.go)。
+
+构造函数校验自身配置并限时连接。凭据由部署方提供。实例日志使用应用的 slog 日志器，进程级日志钩子仅初始化一次。
+
+[装配处](../assets/gin-service-template/internal/app/resources.go)将 YAML 转为组件配置，创建成功立即登记。只有显式启用的客户端才连接。模板将它们登记为关键依赖。若业务允许故障回退，可改为 Degradable 并测试降级行为。这不改变启动时必须连接成功的约定。
+
+[资源集合](../assets/gin-service-template/internal/infra/resources.go)在同一探针期限内检查关键依赖。启动失败和停机均按登记逆序关闭并汇总错误。客户端由应用持有，使用方不自行关闭共享连接。

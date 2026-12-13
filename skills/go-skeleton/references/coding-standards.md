@@ -18,10 +18,10 @@ import 按 Go 标准库、第三方依赖、本模块分组，组内按路径排
 // <接口方法> implements [<接口>.<接口方法>].
 ```
 
-同包直接使用接口名。跨包使用当前文件导入时使用的包名或别名。泛型接口使用其声明名，具体类型参数由实现签名和编译期断言表达。
+同包直接使用接口名。跨包使用当前文件导入时的包名或别名。未直接导入该包时使用完整包路径，不为注释额外引入依赖。泛型接口使用其声明名，具体类型参数由实现签名和编译期断言表达。
 
 ```go
-// GetByID implements [UserStore.GetByID].
+// GetByID implements [example.com/gin-layout/internal/service/user.Reader.GetByID].
 // Ping implements [infra.Resource.Ping].
 ```
 

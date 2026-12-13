@@ -1,3 +1,1 @@
-# Preserve the applied migration checksum even with core.autocrlf enabled.
-migration-history/*.original -text
 scripts/*.sh text eol=lf
