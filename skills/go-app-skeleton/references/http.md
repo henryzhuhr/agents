@@ -1,6 +1,6 @@
 # HTTP 接入
 
-[路由入口](../assets/gin-service-template/internal/server/http/router/api.go)负责组装 Gin 引擎。新建项目先按[日志基线](scaffolding.md#新项目日志基线)装配公共中间件。框架诊断与请求关联见 [Gin 日志](gin-logging.md)。
+[路由入口](../assets/go-app-skeleton/internal/server/http/router/api.go)负责组装 Gin 引擎。新建项目先按[日志基线](scaffolding.md#新项目日志基线)装配公共中间件。框架诊断与请求关联见 [Gin 日志](gin-logging.md)。
 
 ## 用户查询路径
 

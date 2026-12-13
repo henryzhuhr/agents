@@ -4,13 +4,13 @@
 
 ## 新项目日志基线
 
-1. 选取 [pkg/logger](../assets/gin-service-template/pkg/logger/) 和 [pkg/middleware/gin](../assets/gin-service-template/pkg/middleware/gin/)，保留相应测试。业务使用 `log/slog`，入口用 `logger.New` 创建日志器，所有退出路径都刷新日志。
+1. 选取 [pkg/logger](../assets/go-app-skeleton/pkg/logger/) 和 [pkg/middleware/gin](../assets/go-app-skeleton/pkg/middleware/gin/)，保留相应测试。业务使用 `log/slog`，入口用 `logger.New` 创建日志器，所有退出路径都刷新日志。
 2. 使用 `gin.New()`，依次注册 `ginmiddleware.RequestID()`、`ginmiddleware.AccessLog(log)`、`ginmiddleware.Recovery(log)`。框架诊断钩子只在需要时由入口[显式绑定](gin-logging.md)。
 3. 最小服务只需进程入口、监听地址、HTTP 超时、探针和限时停机。无外部依赖时就绪检查不应连接数据库。参考 [HTTP 入口](http.md)。
 
 ## 按目标选取文件
 
-[可运行模板](../assets/gin-service-template/README.md)用一个 Go module 维护各组件。完整复制时即使关闭配置也会编译客户端。生成项目时从实际入口选择源码，连同对应测试、配置与构建目标一起取舍。
+[可运行模板](../assets/go-app-skeleton/README.md)用一个 Go module 维护各组件。完整复制时即使关闭配置也会编译客户端。生成项目时从实际入口选择源码，连同对应测试、配置与构建目标一起取舍。
 
 | 需要什么 | 增加哪些内容 |
 | --- | --- |

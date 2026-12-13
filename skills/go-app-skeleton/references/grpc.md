@@ -1,10 +1,10 @@
 # gRPC 接入
 
-按进程选择入口。两种方式共用[服务构造与停机](../assets/gin-service-template/internal/server/grpc/server.go)、[一元拦截器](../assets/gin-service-template/internal/server/grpc/interceptor/)和[用户查询](examples.md#用户查询)。
+按进程选择入口。两种方式共用[服务构造与停机](../assets/go-app-skeleton/internal/server/grpc/server.go)、[一元拦截器](../assets/go-app-skeleton/internal/server/grpc/interceptor/)和[用户查询](examples.md#用户查询)。
 
 ## 纯 gRPC 服务
 
-从 [cmd/grpc](../assets/gin-service-template/cmd/grpc/main.go) 启动，直接注入 Reader 和 logger。模板用 `GRPC_ADDR` 选择地址，默认 `127.0.0.1:9090`。在模板根目录用 `go test -race ./cmd/grpc ./internal/server/grpc/...` 验证，无需 HTTP 和数据库。
+从 [cmd/grpc](../assets/go-app-skeleton/cmd/grpc/main.go) 启动，直接注入 Reader 和 logger。模板用 `GRPC_ADDR` 选择地址，默认 `127.0.0.1:9090`。在模板根目录用 `go test -race ./cmd/grpc ./internal/server/grpc/...` 验证，无需 HTTP 和数据库。
 
 单独提取该示例时只需以下模块内文件及对应测试，之后运行 `go mod tidy`。
 
@@ -20,6 +20,6 @@
 
 ## 契约与验证
 
-- 契约和生成文件按版本放入 `pkg/grpc/<服务>/v1/`。提供方维护 proto，调用方通过发布的模块依赖使用生成客户端。换 module 时更新 `go_package`，按[生成步骤](../assets/gin-service-template/README.md#grpc-用户查询)重建。
+- 契约和生成文件按版本放入 `pkg/grpc/<服务>/v1/`。提供方维护 proto，调用方通过发布的模块依赖使用生成客户端。换 module 时更新 `go_package`，按[生成步骤](../assets/go-app-skeleton/README.md#grpc-用户查询)重建。
 - RPC Handler 转换消息和状态码，向用例传递原请求 Context。取消、超时和内部错误只返回安全文案。AccessLog 在 Recovery 外层，记录最终状态。panic 只记录类型和堆栈，不记录原文。
 - 真实 TCP 测试覆盖成功、非法参数、未找到、取消传播与停机。建连时限要短于停机窗口，需要覆盖客户端已连接但未完成 HTTP/2 握手的情况。

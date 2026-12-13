@@ -1,5 +1,5 @@
 ---
-name: go-skeleton
+name: go-app-skeleton
 description: 规划、初始化、裁剪或审查 Go 项目骨架。适用于 CLI、Worker、RESTful API、Gin、gRPC、多二进制和单仓库多服务的目录、依赖与启动方式，也适用于渐进迁移和 HTTP 端到端测试布局。普通业务逻辑修改无需触发。
 ---
 
