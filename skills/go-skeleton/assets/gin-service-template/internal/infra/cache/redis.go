@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net"
@@ -20,6 +21,7 @@ const (
 	defaultRedisMode        = "standalone"
 	defaultRedisURL         = "redis://127.0.0.1:6379/0"
 	defaultRedisPingTimeout = 3 * time.Second
+	redisTCPKeepAlive       = 5 * time.Minute // 与 go-redis 默认拨号器保持一致。
 )
 
 type RedisConfig struct {
@@ -123,21 +125,28 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 	// 创建客户端并在启动时探测，失败时释放资源。
 	pingCtx, cancel := context.WithTimeout(ctx, cfg.PingTimeout)
 	defer cancel()
+	dialer := &net.Dialer{KeepAlive: redisTCPKeepAlive}
+	startup := &redisStartup{dialer: dialer.DialContext}
+	startup.ctx.Store(&pingCtx)
 	var client redis.UniversalClient
-	var startup *sentinelStartup
 	switch cfg.Mode {
 	case "standalone":
+		dialer.Timeout = options.DialTimeout
+		if options.TLSConfig != nil {
+			// rediss 的 TLS 握手也需要响应拨号上下文的取消。
+			startup.dialer = (&tls.Dialer{NetDialer: dialer, Config: options.TLSConfig}).DialContext
+		}
+		options.Dialer = startup.dial
 		client = redis.NewClient(options)
 	case "cluster":
 		client = redis.NewClusterClient(&redis.ClusterOptions{
 			Addrs:                 cfg.Addrs,
 			Username:              cfg.Username,
 			Password:              cfg.Password,
+			Dialer:                startup.dial,
 			ContextTimeoutEnabled: true,
 		})
 	case "sentinel":
-		startup = &sentinelStartup{}
-		startup.ctx.Store(&pingCtx)
 		client = redis.NewFailoverClient(&redis.FailoverOptions{
 			MasterName:            cfg.MasterName,
 			SentinelAddrs:         cfg.Addrs,
@@ -153,10 +162,15 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 	}
 	resource := &redisResource{client: client}
 	err = resource.Ping(pingCtx)
-	if err == nil && startup != nil {
+	if err == nil {
 		// 成功后解除启动限制，保留已建立的连接和运行期重连能力。
 		startup.ctx.Store(nil)
-		err = pingCtx.Err()
+	}
+	if ctxErr := pingCtx.Err(); ctxErr != nil {
+		err = ctxErr
+	} else if deadline, ok := pingCtx.Deadline(); ok && !time.Now().Before(deadline) {
+		// 同一期限的套接字读超时可能先于上下文定时器返回。
+		err = context.DeadlineExceeded
 	}
 	if err != nil {
 		cancel()
@@ -166,13 +180,14 @@ func NewRedis(ctx context.Context, cfg RedisConfig, logger *slog.Logger) (infra.
 	return resource, nil
 }
 
-// go-redis 连接池独立拨号，发现主节点期间持有 Close 也需要的锁。
-// DialHook 限制整个发现过程，dial 负责中断已连接的哨兵和主节点握手。
-type sentinelStartup struct {
-	ctx atomic.Pointer[context.Context] // 启动成功后置空，后续拨号使用驱动的上下文。
+// go-redis 连接池独立拨号。启动时同时遵守连接池的拨号超时和探测的取消信号。
+type redisStartup struct {
+	ctx    atomic.Pointer[context.Context]
+	dialer redis.DialHook
 }
 
-func (s *sentinelStartup) DialHook(next redis.DialHook) redis.DialHook {
+// Sentinel 发现主节点期间持有 Close 也需要的锁，需将启动期限传入发现过程。
+func (s *redisStartup) DialHook(next redis.DialHook) redis.DialHook {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if startup := s.ctx.Load(); startup != nil {
 			ctx = *startup
@@ -184,13 +199,23 @@ func (s *sentinelStartup) DialHook(next redis.DialHook) redis.DialHook {
 	}
 }
 
-func (s *sentinelStartup) dial(ctx context.Context, network, addr string) (net.Conn, error) {
-	dial := redis.NewDialer(&redis.Options{})
+func (s *redisStartup) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	startup := s.ctx.Load()
 	if startup == nil {
-		return dial(ctx, network, addr)
+		return s.dialer(ctx, network, addr)
 	}
-	conn, err := dial(*startup, network, addr)
+	if err := (*startup).Err(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(*startup, func() {
+		if s.ctx.Load() != nil {
+			cancel()
+		}
+	})
+	defer stop()
+	conn, err := s.dialer(ctx, network, addr)
 	if err == nil {
 		// 提前取消时，已在等待握手响应的套接字不会自动感知 ctx.Done()。
 		context.AfterFunc(*startup, func() {
@@ -202,9 +227,9 @@ func (s *sentinelStartup) dial(ctx context.Context, network, addr string) (net.C
 	return conn, err
 }
 
-func (*sentinelStartup) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
+func (*redisStartup) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
 
-func (*sentinelStartup) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+func (*redisStartup) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
 	return next
 }
 

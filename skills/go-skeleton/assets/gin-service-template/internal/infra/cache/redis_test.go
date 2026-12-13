@@ -21,7 +21,16 @@ func TestNegativeDatabaseRejectedBeforeDial(t *testing.T) {
 	}
 }
 
-func TestSentinelStartupStopsDuringHandshake(t *testing.T) {
+func TestRedisStartupStopsDuringHandshake(t *testing.T) {
+	for _, mode := range []string{"redis", "rediss", "cluster", "sentinel"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			testRedisStartupInterrupted(t, mode)
+		})
+	}
+}
+
+func testRedisStartupInterrupted(t *testing.T, mode string) {
 	const (
 		probeTimeout = 150 * time.Millisecond
 		maxWait      = time.Second
@@ -46,7 +55,16 @@ func TestSentinelStartupStopsDuringHandshake(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			cfg := RedisConfig{Mode: "sentinel", MasterName: "demo", Addrs: []string{listener.Addr().String()}, PingTimeout: tt.timeout}
+			addr := listener.Addr().String()
+			cfg := RedisConfig{PingTimeout: tt.timeout}
+			switch mode {
+			case "redis", "rediss":
+				cfg.URL = mode + "://" + addr + "/0"
+			case "cluster":
+				cfg.Mode, cfg.Addrs = mode, []string{addr}
+			case "sentinel":
+				cfg.Mode, cfg.Addrs, cfg.MasterName = mode, []string{addr}, "demo"
+			}
 			done := make(chan error, 1)
 			go func() {
 				r, err := NewRedis(ctx, cfg, slog.New(slog.DiscardHandler))
@@ -57,7 +75,7 @@ func TestSentinelStartupStopsDuringHandshake(t *testing.T) {
 				done <- err
 			}()
 
-			// 收到握手请求后保持静默，模拟可建立 TCP 连接但不响应的哨兵。
+			// 收到握手请求后保持静默，模拟可建立 TCP 连接但不响应的节点。
 			conn, err := listener.Accept()
 			if err != nil {
 				t.Fatal(err)
@@ -78,7 +96,7 @@ func TestSentinelStartupStopsDuringHandshake(t *testing.T) {
 					t.Fatalf("got %v, want %v", err, tt.want)
 				}
 			case <-time.After(time.Until(deadline)):
-				t.Fatal("startup cleanup blocked on sentinel discovery")
+				t.Fatal("startup blocked on handshake or cleanup")
 			}
 			if _, err := io.Copy(io.Discard, conn); err != nil {
 				t.Fatalf("handshake connection not closed: %v", err)
