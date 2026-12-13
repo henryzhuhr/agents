@@ -17,3 +17,11 @@ npx skills add henryzhuhr/agents --list
 ```bash
 npx skills add henryzhuhr/agents --copy --agent claude-code -y --skill go-app-skeleton
 ```
+
+### cpp-app-skeleton
+
+- [cpp-app-skeleton](skills/cpp-app-skeleton/SKILL.md) 提供 C++20 + CMake 项目模板，含 Linux 和 Windows 交叉编译预设，支持 CLI、静态库、动态库、可安装 SDK、定时 Worker 和可嵌入引擎。
+
+```bash
+npx skills add henryzhuhr/agents --skill cpp-app-skeleton
+```
