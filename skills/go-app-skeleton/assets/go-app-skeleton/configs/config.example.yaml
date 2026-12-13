@@ -1,0 +1,30 @@
+http:
+  addr: 127.0.0.1:8080
+log_level: info
+
+# 按需启用 gRPC，同一进程共享用户查询。
+# grpc:
+#   addr: 127.0.0.1:9090
+
+# 默认使用只读内存用户。启用 MySQL 后从 t_user 查询，不回退到内存。
+# 选择需要的组件，取消 infra 和相应子段的注释。地址对应本地 Compose。
+# infra:
+#   mysql:
+#     host: 127.0.0.1
+#     port: 3307
+#     user: root
+#     password: root
+#     database: gin_layout
+#     params:
+#       charset: utf8mb4
+#     pool:
+#       max_open_conns: 20
+#       max_idle_conns: 5
+#       conn_max_lifetime: 3m
+#       ping_timeout: 3s
+#   redis:
+#     url: redis://127.0.0.1:16379/0
+#   kafka:
+#     brokers: ["127.0.0.1:19092"]
+#   rabbitmq:
+#     url: amqp://gin:gin-local@127.0.0.1:5673/
