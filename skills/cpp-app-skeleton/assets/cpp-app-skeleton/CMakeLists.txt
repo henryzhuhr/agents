@@ -39,10 +39,10 @@ if(BUILD_CLI)
     add_executable(server apps/server/main.cpp)
     target_link_libraries(server PRIVATE myproject)
 endif()
+include(CTest)
 if(BUILD_WORKER)
-    find_package(Threads REQUIRED)
-    add_executable(worker apps/worker/main.cpp)
-    target_link_libraries(worker PRIVATE myproject Threads::Threads)
+    add_subdirectory(apps/worker)
+    set_target_properties(worker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
 if(BUILD_EXAMPLES)
@@ -54,7 +54,6 @@ if(BUILD_BENCHMARKS)
     target_link_libraries(lookup_benchmark PRIVATE myproject)
 endif()
 
-include(CTest)
 if(BUILD_TESTING)
     add_executable(engine_test tests/unit/engine_test.cpp)
     target_link_libraries(engine_test PRIVATE myproject)
@@ -74,19 +73,5 @@ if(BUILD_TESTING)
         add_test(NAME server_session COMMAND ${CMAKE_COMMAND}
             "-DSERVER=$<TARGET_FILE:server>"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/session.cmake)
-    endif()
-    if(BUILD_WORKER)
-        add_test(NAME worker_arguments COMMAND ${CMAKE_COMMAND}
-            "-DWORKER=$<TARGET_FILE:worker>"
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/worker.cmake)
-        if(UNIX)
-            find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
-            if(Python3_Interpreter_FOUND)
-                add_test(NAME worker_shutdown COMMAND Python3::Interpreter
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/worker_shutdown.py"
-                    "$<TARGET_FILE:worker>")
-                set_tests_properties(worker_shutdown PROPERTIES TIMEOUT 15)
-            endif()
-        endif()
     endif()
 endif()

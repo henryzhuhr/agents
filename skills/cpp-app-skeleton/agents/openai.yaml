@@ -1,4 +1,4 @@
 interface:
   display_name: "C++ 项目骨架"
-  short_description: "创建可跨平台构建的 C++20 项目，配置 CMake 交叉编译与目标平台验证"
-  default_prompt: "使用 $cpp-app-skeleton 按目标操作系统、架构和 ABI 初始化 C++ 项目，验证原生构建和所需的交叉编译。"
+  short_description: "按需生成 C++20 CLI、Worker、库和引擎，验证构建与平台依赖"
+  default_prompt: "使用 $cpp-app-skeleton 按交付目标选取最少的 C++20 源码和 CMake 配置，验证实际产物和依赖。"
