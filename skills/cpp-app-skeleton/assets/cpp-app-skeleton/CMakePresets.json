@@ -1,0 +1,71 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "debug",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "zig-release",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/zig.cmake"
+      }
+    },
+    {
+      "name": "linux-x86_64",
+      "inherits": "zig-release",
+      "cacheVariables": {
+        "ZIG_TARGET": "x86_64-linux-musl"
+      }
+    },
+    {
+      "name": "linux-arm64",
+      "inherits": "zig-release",
+      "cacheVariables": {
+        "ZIG_TARGET": "aarch64-linux-musl"
+      }
+    },
+    {
+      "name": "windows-x86_64",
+      "inherits": "zig-release",
+      "cacheVariables": {
+        "ZIG_TARGET": "x86_64-windows-gnu"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "linux-x86_64",
+      "configurePreset": "linux-x86_64"
+    },
+    {
+      "name": "linux-arm64",
+      "configurePreset": "linux-arm64"
+    },
+    {
+      "name": "windows-x86_64",
+      "configurePreset": "windows-x86_64"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

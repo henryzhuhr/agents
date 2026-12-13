@@ -1,0 +1,42 @@
+# Host tools run locally. Headers, libraries and packages belong to the target.
+if(NOT CMAKE_HOST_UNIX)
+    message(FATAL_ERROR "These Zig launchers require a Unix host with /bin/sh")
+endif()
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ZIG_TARGET ZIG_EXECUTABLE)
+find_program(ZIG_EXECUTABLE NAMES zig REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+if(ZIG_TARGET STREQUAL "x86_64-linux-musl")
+    set(CMAKE_SYSTEM_NAME Linux)
+    set(CMAKE_SYSTEM_PROCESSOR x86_64)
+elseif(ZIG_TARGET STREQUAL "aarch64-linux-musl")
+    set(CMAKE_SYSTEM_NAME Linux)
+    set(CMAKE_SYSTEM_PROCESSOR aarch64)
+elseif(ZIG_TARGET STREQUAL "x86_64-windows-gnu")
+    set(CMAKE_SYSTEM_NAME Windows)
+    set(CMAKE_SYSTEM_PROCESSOR x86_64)
+else()
+    message(FATAL_ERROR "Unsupported ZIG_TARGET '${ZIG_TARGET}'. Select a cross preset.")
+endif()
+
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+# CMake needs individual executable paths for the compiler and archive tools.
+function(zig_launcher variable tool)
+    set(launcher "${CMAKE_BINARY_DIR}/zig-tools/${tool}")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/zig-tools")
+    string(REPLACE "'" "'\\''" zig_path "${ZIG_EXECUTABLE}")
+    file(CONFIGURE OUTPUT "${launcher}" CONTENT [=[#!/bin/sh
+exec '@zig_path@' @tool@ @ARGN@ "$@"
+]=] @ONLY NEWLINE_STYLE UNIX)
+    file(CHMOD "${launcher}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    set(${variable} "${launcher}" PARENT_SCOPE)
+endfunction()
+
+zig_launcher(CMAKE_CXX_COMPILER c++ "-target ${ZIG_TARGET}")
+zig_launcher(CMAKE_AR ar)
+zig_launcher(CMAKE_RANLIB ranlib)
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    zig_launcher(CMAKE_RC_COMPILER rc)
+endif()

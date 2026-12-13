@@ -1,0 +1,7 @@
+GET x
+SET x 42
+GET x
+SET x
+GET x extra
+DELETE x
+GET x
