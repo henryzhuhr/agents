@@ -29,7 +29,7 @@ healthpb.RegisterHealthServer(rpc, probe)
 - `internal/server/grpc/` 整个子树、`internal/diagnostic/`、`internal/service/user/`、`internal/model/user.go` 和 `internal/store/memory/`。
 - `pkg/logger` 包的 Go 文件与 `pkg/logger/handler/`。省去 Gin 专属的 `adapter/`。
 
-按[入口检查](acceptance.md)排除未选择的客户端，同时核对 go.mod。需要重新生成协议时带上 Makefile 中的 proto 目标。
+按[入口检查](acceptance.md)排除未选择的客户端，同时核对 go.mod。维护协议时保留 [生成入口和工具模块](code-generation.md)，可用 `go generate ./...` 重建。
 
 ## 双协议服务
 
@@ -37,6 +37,6 @@ healthpb.RegisterHealthServer(rpc, probe)
 
 ## 契约与验证
 
-- 契约和生成文件按版本放入 `pkg/grpc/<服务>/v1/`。提供方维护 proto，调用方通过发布的模块依赖使用生成客户端。换 module 时更新 `go_package`，按[生成步骤](../assets/go-app-skeleton/README.md#grpc-用户查询)重建。
+- 契约和生成文件按版本放入 `pkg/grpc/<服务>/v1/`。提供方维护 proto，调用方通过发布的模块依赖使用生成客户端。换 module 时更新 `go_package`，按[生成步骤](code-generation.md)重建。
 - RPC Handler 转换消息和状态码，向用例传递原请求 Context。取消、超时和内部错误只返回安全文案。AccessLog 在 Recovery 外层，记录最终状态。panic 只记录类型和堆栈，不记录原文。
 - 通过真实 TCP 验证请求和停机。用户查询另测非法参数、未找到和取消传播。建连时限要短于停机窗口，需要覆盖客户端已连接但未完成 HTTP/2 握手的情况。

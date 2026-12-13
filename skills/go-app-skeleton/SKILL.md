@@ -1,6 +1,6 @@
 ---
 name: go-app-skeleton
-description: 规划、初始化、裁剪或审查 Go 项目骨架。适用于 CLI、Worker、RESTful API、Gin、gRPC、多二进制和单仓库多服务的目录、依赖与启动方式，也适用于渐进迁移和 HTTP 端到端测试布局。普通业务逻辑修改无需触发。
+description: 规划、初始化、裁剪或审查 Go 项目骨架。适用于 CLI、Worker、RESTful API、Gin、gRPC、Go 代码生成选型、多二进制和单仓库多服务的目录、依赖与启动方式，也适用于渐进迁移和 HTTP 端到端测试布局。普通业务逻辑修改无需触发。
 ---
 
 # Go 项目骨架
@@ -17,6 +17,7 @@ description: 规划、初始化、裁剪或审查 Go 项目骨架。适用于 CL
 | RESTful API、HTTP 接口或目录规划 | [REST 契约](references/rest.md) 或 [HTTP 布局](references/layout.md) |
 | 新建 Gin 服务、裁剪现有模板 | [初始化与裁剪](references/scaffolding.md) |
 | 独立 gRPC 或 HTTP 与 gRPC 共用业务 | [gRPC](references/grpc.md) |
+| 使用 `go:generate` 或裁剪生成工具 | [gRPC 协议生成](references/code-generation.md) 或 [其他场景选型](references/generator-options.md) |
 | 同仓库独立服务、拆分数据所有权 | [多服务布局](references/monorepo.md) 或 [服务边界](references/service-boundaries.md) |
 | 新增模块、调整已有分层 | [模块边界与迁移](references/modules.md) |
 | 审查项目、组织 pytest 接口测试 | [审查清单](references/review.md) 或 [端到端测试](references/testing.md) |

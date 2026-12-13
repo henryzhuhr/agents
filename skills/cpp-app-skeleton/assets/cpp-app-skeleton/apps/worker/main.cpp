@@ -1,10 +1,7 @@
-#include "myproject/engine.hpp"
-
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <iostream>
-#include <string>
 #include <string_view>
 #include <thread>
 
@@ -15,9 +12,8 @@ void request_stop(int) {
     stopping = 1;
 }
 
-void run_task(myproject::Engine &engine, unsigned long long tick) {
-    engine.set("last_tick", std::to_string(tick));
-    std::cout << "tick " << engine.get("last_tick").value() << std::endl;
+void run_task(unsigned long long tick) {
+    std::cout << "tick " << tick << std::endl;
 }
 } // namespace
 
@@ -35,10 +31,9 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    myproject::Engine engine;
     unsigned long long tick = 0;
     while (!stopping) {
-        run_task(engine, ++tick);
+        run_task(++tick);
         if (once) {
             break;
         }
