@@ -1,0 +1,30 @@
+# golangci-lint v2 配置格式。
+version: "2"
+
+linters:
+  # 启用标准检查集，包含错误处理、静态分析和未使用代码检查。
+  default: standard
+  enable:
+    - bodyclose   # 检查 HTTP 响应体是否关闭。
+    - copyloopvar # 检查不必要的循环变量复制。
+    - errorlint   # 检查错误包装、比较和类型断言。
+    - gocritic    # 检查常见缺陷、性能和代码风格问题。
+    - gosec       # 检查潜在的安全问题。
+    - mnd         # 检查魔法数字。
+    - nilerr      # 检查错误不为 nil 时误返回 nil。
+    - prealloc    # 检查可以预分配的切片。
+    - unconvert   # 检查不必要的类型转换。
+    - unparam     # 检查未使用的函数参数。
+formatters:
+  enable:
+    # 检查 Go 标准格式，运行 make lint 时不会自动改写文件。
+    - gofmt
+    # 按标准库、第三方依赖、本模块分组并排序 import。
+    - gci
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(example.com/gin-layout)
+      custom-order: true
