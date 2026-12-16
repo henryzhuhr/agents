@@ -28,7 +28,7 @@ npx skills add henryzhuhr/agents --skill cpp-app-skeleton
 
 ### 🐍 python-app-skeleton
 
-[python-app-skeleton](./skills/python-app-skeleton/SKILL.md) 提供以 uv 管理依赖和锁文件的 Python 项目骨架，带可运行的 CLI 和测试；需要 HTTP 接口时可按说明添加 FastAPI。
+[python-app-skeleton](./skills/python-app-skeleton/SKILL.md) 提供以 uv 管理依赖和锁文件的 Python 项目骨架，默认带可运行的 CLI 和测试；可选纯库模板，或按说明添加 FastAPI。
 
 ```bash
 npx skills add henryzhuhr/agents --skill python-app-skeleton
