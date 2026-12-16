@@ -1,8 +1,8 @@
-# 库模式
+# 纯库
 
-把 [可运行的库模板](../assets/python-lib/)（含点文件）复制到新项目。保留 `src/` 布局，替换示例公开 API 和测试。默认不生成 `[project.scripts]`，也不引入 CLI 或 Web 框架；如果明确需要同时提供库和 CLI，再单独加入口。
+从[项目模板](../assets/python-app/)保留公共文件，省去 `cli.py`、`web.py` 和两个入口的测试。删除 `[project.scripts]` 与 `[project.optional-dependencies]`，保留构建后端。把 README 的启动说明换成公开 API 的导入和调用示例。
 
-重命名时同步修改 `[project].name`、`src/` 下的包目录、测试导入和 README。示例中分发名是 `python-lib`，导入名是 `python_lib`。一并填好初始版本、Python 兼容范围和依赖声明，运行 `uv lock` 更新锁文件。锁文件只约束本项目开发/CI；安装者按发布包元数据中的依赖范围解析。
+在包的 `__init__.py` 定义或导出公开函数，在 `tests/test_public_api.py` 从包顶层导入并用 `unittest` 验证。确定版本、Python 兼容范围和依赖后运行 `uv lock`。锁文件只约束本项目开发和 CI，安装者按包元数据解析依赖。
 
 ## 从使用者角度验证
 

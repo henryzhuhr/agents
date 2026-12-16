@@ -1,14 +1,29 @@
 # Python App
 
-使用 Python 3.12 和 [uv](https://docs.astral.sh/uv/) 的最小可安装应用示例。默认只有 CLI，不依赖第三方运行时库，测试使用标准库 `unittest`。
+使用 Python 3.12 和 [uv](https://docs.astral.sh/uv/)。首次运行 `uv lock`，提交 `pyproject.toml` 与 `uv.lock`，不提交 `.venv/`。
 
-```bash
-uv lock # 仅首次生成，或在修改依赖后更新
+## CLI
+
+默认环境只需要标准库。
+
+```sh
 uv sync --locked
 uv run --locked python-app Ada
-uv run --locked python -m unittest discover -s tests -v
+uv run --locked python -m unittest discover -s tests -p test_cli.py -v
 ```
 
-`pyproject.toml` 声明依赖，`uv.lock` 锁定解析结果，`.python-version` 指定默认解释器。安装运行依赖用 `uv add <包名>`，开发依赖用 `uv add --dev <包名>`，不要用 `pip install` 手动修改项目环境。把 `pyproject.toml` 和 `uv.lock` 一起提交，不提交 `.venv/`。
+## HTTP
 
-构建 wheel 或源码包时运行 `uv build`。
+启用可选依赖后运行全部测试，再启动服务。
+
+```sh
+uv sync --locked --extra http
+uv run --locked --extra http python -m unittest discover -s tests -v
+uv run --locked --extra http uvicorn python_app.web:app --host 127.0.0.1 --port 8000
+```
+
+在另一个终端运行 `curl --fail --silent --show-error http://127.0.0.1:8000/healthz`，预期返回 `{"status":"ok"}`。按 Ctrl+C 停止服务。
+
+## 构建
+
+运行 `uv build` 生成 wheel 和源码包。默认安装提供 CLI，需要 HTTP 时安装 `python-app[http]`。
