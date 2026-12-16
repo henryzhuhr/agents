@@ -1,12 +1,12 @@
 # 纯库
 
-从[项目模板](../assets/python-app/)保留公共文件，省去 `cli.py`、`web.py` 和两个入口的测试。删除 `[project.scripts]` 与 `[project.optional-dependencies]`，保留构建后端。把 README 的启动说明换成公开 API 的导入和调用示例。
+新库沿用初始化步骤生成的包目录和构建配置。替换示例函数，保留适用的类型标记。无需 CLI、Web 模块、命令映射或服务依赖。README 给出公开 API 的导入和调用示例。
 
-在包的 `__init__.py` 定义或导出公开函数，在 `tests/test_public_api.py` 从包顶层导入并用 `unittest` 验证。确定版本、Python 兼容范围和依赖后运行 `uv lock`。锁文件只约束本项目开发和 CI，安装者按包元数据解析依赖。
+新库在包的 `__init__.py` 定义或导出公开函数，在 `tests/test_public_api.py` 从包顶层导入并用 `unittest` 验证。确定版本、Python 兼容范围和依赖后运行 `uv lock`。锁文件只约束本项目开发和 CI，安装者按包元数据解析依赖。
 
 ## 从使用者角度验证
 
-1. 在库项目根运行 `uv lock --check`、`uv sync --locked` 和 `uv run --locked python -m unittest discover -s tests -v`。
+1. 按 Skill 入口的验证步骤检查锁文件、同步环境并执行库测试。
 2. 用 `uv build` 生成 wheel 和源码包。用空输出目录，或选定本次构建的具体 wheel，避免测到旧版本。
 3. 在项目目录之外创建干净虚拟环境，用 `uv pip install --python <环境解释器> <本次构建的 wheel>` 安装，再用该环境的解释器导入公开 API、调用一个代表性功能。不要把这一步替换成项目内的可编辑安装测试。
 

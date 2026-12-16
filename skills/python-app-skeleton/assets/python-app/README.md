@@ -1,6 +1,6 @@
 # Python App
 
-使用 Python 3.12 和 [uv](https://docs.astral.sh/uv/)。首次运行 `uv lock`，提交 `pyproject.toml` 与 `uv.lock`，不提交 `.venv/`。
+这是 `uv init` 后的目标结构示例。项目版本配置和构建后端由 uv 生成。以下示例使用分发名 `python-app`、包名 `python_app`，按实际名称和入口调整。配置好入口和依赖后运行 `uv lock`，提交 `pyproject.toml` 与 `uv.lock`，不提交 `.venv/`。
 
 ## CLI
 
