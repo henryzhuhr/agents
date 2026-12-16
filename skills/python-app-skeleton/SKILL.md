@@ -1,25 +1,33 @@
 ---
 name: python-app-skeleton
-description: 规划、初始化或审查使用 Astral uv 管理的 Python 项目骨架，适用于 CLI、批处理、轻量 HTTP 服务和可分发的库的目录、依赖、入口、锁文件及测试。普通业务逻辑修改无需触发。
+description: 用 Astral uv 规划、初始化、裁剪或审查 Python CLI、批处理、库、FastAPI、Worker 和 gRPC 项目骨架。支持按需接入 SQL、Redis、消息队列及 uv workspace。普通业务修改无需触发。
 ---
 
 # Python 项目骨架
 
-先确认交付物和入口。规划或审查只给方案或发现；修改已有项目时先读适用的仓库约束、`pyproject.toml`、`uv.lock` 和现有入口，保留兼容的 Python 版本、命名与测试工具。
+先确认交付物。规划或审查只给方案或发现。已有项目先读适用的 AGENTS.md、pyproject.toml、uv.lock 和相近入口，保留兼容的 Python 版本与工具，按[审查清单](references/review.md)逐步迁移。
 
-## 最短路径
+## 按任务选择一个起点
 
-- 新建 CLI 或批处理，复制 [可运行的最小模板](assets/python-app/) 的内容，包括点文件。模板默认 Python 3.12、`src/` 布局、标准库 CLI 和测试，无第三方运行时依赖。
-- 按需求重命名时，同步更新 `[project].name`、`[project.scripts]`、`src/` 包目录、测试导入和 README 命令。改动项目名或依赖后运行 `uv lock`，再验证锁文件。不要向已有仓库整目录覆盖。
-- 明确要求可被其他项目导入的库时，选 [库模式](references/library.md)，从独立库模板开始，不生成 CLI。只想把 CLI 打成 wheel 时，仍用应用模板。
-- 需要 Web API 时再读 [轻量 HTTP 服务](references/http.md)。没有 Web 需求就不加框架、数据库或后台进程。
+新项目只复制所选模板的源码、测试、说明、项目配置和点文件，排除虚拟环境、缓存和构建产物。模板默认 Python 3.12、src 布局和 unittest。模板不带 `uv.lock`，新项目确定名称和依赖后先运行 `uv lock`，将锁文件随项目提交。
 
-## 用 uv 管理依赖
+- 最小 CLI 直接使用 [python-app](assets/python-app/)，运行 `uv run --locked python-app Ada`。批量输入与退出码见[命令行](references/commands.md)。
+- 供其他项目导入的纯库使用 [python-lib](assets/python-lib/)，按[库模式](references/library.md)验证公开 API。只打包 CLI 时继续用应用模板。
+- 只需要轻量 HTTP 或需要完整用户查询服务时，按 [HTTP 选型](references/http.md) 选择最小实现或 [python-service](assets/python-service/)。
+- 单次任务或定时 Worker 使用 [python-worker](assets/python-worker/)，执行、超时与退出见 [Worker](references/worker.md)。
 
-- 运行依赖用 `uv add <包名>`，开发工具用 `uv add --dev <包名>`。不维护第二套 `requirements.txt`，不用 `pip install` 改项目环境。
-- 模板不带 `uv.lock`：确定生成项目的名称和依赖后，首次运行 `uv lock`。应用和库都提交 `pyproject.toml` 与 `uv.lock`，用于复现开发与 CI 环境；不提交 `.venv/`。已有锁文件时先运行 `uv sync --locked`，不要为启动示例顺手更新依赖。
-- 新项目可以用 `uv init --package --build-backend uv` 创建可安装的 `src/` 布局。用模板时不再运行 `uv init`。
+改名时同步分发名、导入包、脚本、测试与 README，见[初始化和裁剪](references/scaffolding.md)。按需查阅[配置](references/config.md)、[日志](references/logging.md)和[编码规范](references/coding-standards.md)。
 
-## 验证
+## 按需扩展
 
-从生成项目根目录运行 `uv lock --check`、`uv sync --locked`、`uv run --locked python -m unittest discover -s tests -v`，再执行实际入口。Web 服务验证 HTTP 响应并在测试后关闭进程。要分发的项目运行 `uv build`，并在干净环境里验证安装后的入口或公开 API。交付时说明实际执行的检查与未验证的范围。
+仅在任务明确需要时打开对应页并取用所选文件。独立 gRPC 可直接起步。已有项目先检查现有驱动、资源归属和启动方式。
+
+- 持久化与迁移见 [SQLite / MySQL](references/database.md)，缓存见 [Redis](references/redis.md)。
+- 消息按系统选择 [Kafka](references/kafka.md) 或 [RabbitMQ](references/rabbitmq.md)。
+- 协议生成与服务见 [gRPC](references/grpc.md)，多入口、共享库和独立部署见 [uv workspace](references/workspace.md)。
+
+## 依赖和验证
+
+使用 `uv add 包名` 和 `uv add --dev 工具名`，提交 pyproject.toml 和 uv.lock。修改项目名或依赖后运行 `uv lock`。已有锁文件直接校验，避免手工修改环境或维护重复的 requirements.txt。
+
+在项目根运行 `uv lock --check`、`uv sync --locked`、`uv run --locked python -m unittest discover -s tests -v`，再执行真实入口。分发时用 `uv build` 和干净环境验证 wheel。按[测试指南](references/testing.md)检查实际依赖，报告执行结果与未验证范围。维护 Skill 时按[场景验收](references/acceptance.md)复核。

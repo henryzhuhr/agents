@@ -28,7 +28,7 @@ npx skills add henryzhuhr/agents --skill cpp-app-skeleton
 
 ### 🐍 python-app-skeleton
 
-[python-app-skeleton](./skills/python-app-skeleton/SKILL.md) 提供以 uv 管理依赖和锁文件的 Python 项目骨架，默认带可运行的 CLI 和测试；可选纯库模板，或按说明添加 FastAPI。
+[python-app-skeleton](./skills/python-app-skeleton/SKILL.md) 用 uv 管理 Python 项目的依赖和锁文件，提供 CLI 与批处理、纯库、FastAPI 用户查询服务和定时 Worker 四个独立模板。按需扩展数据库、Redis、消息队列、gRPC 或 uv workspace。
 
 ```bash
 npx skills add henryzhuhr/agents --skill python-app-skeleton
