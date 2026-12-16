@@ -17,7 +17,7 @@ description: 规划、初始化或审查使用 Astral uv 管理的 Python 项目
 ## 用 uv 管理依赖
 
 - 运行依赖用 `uv add <包名>`，开发工具用 `uv add --dev <包名>`。不维护第二套 `requirements.txt`，不用 `pip install` 改项目环境。
-- 应用和库都提交 `pyproject.toml` 与 `uv.lock`，用于复现开发与 CI 环境；不提交 `.venv/`。已有锁文件时先运行 `uv sync --locked`，不要为启动示例顺手更新依赖。
+- 模板不带 `uv.lock`：确定生成项目的名称和依赖后，首次运行 `uv lock`。应用和库都提交 `pyproject.toml` 与 `uv.lock`，用于复现开发与 CI 环境；不提交 `.venv/`。已有锁文件时先运行 `uv sync --locked`，不要为启动示例顺手更新依赖。
 - 新项目可以用 `uv init --package --build-backend uv` 创建可安装的 `src/` 布局。用模板时不再运行 `uv init`。
 
 ## 验证

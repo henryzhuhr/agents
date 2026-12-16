@@ -25,7 +25,7 @@ healthpb.RegisterHealthServer(rpc, probe)
 
 单独提取该示例时只需以下模块内文件及对应测试，之后运行 `go mod tidy`。
 
-- `go.mod`、`go.sum`、`cmd/grpc/` 和 `pkg/grpc/user/v1/`。
+- `go.mod`、`cmd/grpc/` 和 `pkg/grpc/user/v1/`。
 - `internal/server/grpc/` 整个子树、`internal/diagnostic/`、`internal/service/user/`、`internal/model/user.go` 和 `internal/store/memory/`。
 - `pkg/logger` 包的 Go 文件与 `pkg/logger/handler/`。省去 Gin 专属的 `adapter/`。
 

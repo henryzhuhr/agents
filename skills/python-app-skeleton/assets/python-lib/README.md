@@ -11,6 +11,7 @@ assert greet("Ada") == "Hello, Ada!"
 ## 本地开发
 
 ```sh
+uv lock # 仅首次生成，或在修改依赖后更新
 uv sync --locked
 uv run --locked python -m unittest discover -s tests -v
 uv build

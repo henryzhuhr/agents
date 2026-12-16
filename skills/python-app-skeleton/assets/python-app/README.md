@@ -3,6 +3,7 @@
 使用 Python 3.12 和 [uv](https://docs.astral.sh/uv/) 的最小可安装应用示例。默认只有 CLI，不依赖第三方运行时库，测试使用标准库 `unittest`。
 
 ```bash
+uv lock # 仅首次生成，或在修改依赖后更新
 uv sync --locked
 uv run --locked python-app Ada
 uv run --locked python -m unittest discover -s tests -v
