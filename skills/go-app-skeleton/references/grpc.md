@@ -21,7 +21,9 @@ healthpb.RegisterHealthServer(rpc, probe)
 
 ### 内存用户查询
 
-从 [cmd/grpc](../assets/go-app-skeleton/cmd/grpc/main.go) 启动，直接注入 Reader 和 logger。独立入口按 `-addr`、`GRPC_ADDR`、`127.0.0.1:9090` 的顺序选择监听地址，无需配置文件。在模板根目录用 `go test -race ./cmd/grpc ./internal/server/grpc/...` 验证，无需 HTTP 和数据库。
+从 [cmd/grpc](../assets/go-app-skeleton/cmd/grpc/main.go) 启动，直接注入 Reader 和 logger。独立入口按 `-addr`、`GRPC_ADDR`、`127.0.0.1:9090` 的顺序选择监听地址，无需配置文件。
+
+首次从模板初始化时，在模板根目录运行 `go mod tidy` 生成 `go.sum`。然后用 `go test -race ./cmd/grpc ./internal/server/grpc/...` 验证，无需 HTTP 和数据库。
 
 单独提取该示例时只需以下模块内文件及对应测试，之后运行 `go mod tidy`。
 
