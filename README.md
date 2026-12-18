@@ -25,3 +25,11 @@ npx skills add henryzhuhr/agents --copy --agent claude-code -y --skill go-app-sk
 ```bash
 npx skills add henryzhuhr/agents --skill cpp-app-skeleton
 ```
+
+### mac-disk-review
+
+[mac-disk-review](skills/mac-disk-review/SKILL.md) 只读检查 macOS 内置启动盘，定位空间占用、分析 APFS 快照与缓存，并对比清理前后的可用空间。使用系统自带工具，报告含本机路径，请勿公开。
+
+```bash
+npx skills add henryzhuhr/agents --skill mac-disk-review
+```
