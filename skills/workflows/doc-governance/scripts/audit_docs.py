@@ -1,0 +1,409 @@
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["PyYAML>=6,<7", "markdown-it-py>=3,<5"]
+# ///
+"""按显式 YAML 规则只读审计项目中的 Markdown 文档。"""
+
+import argparse
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import yaml
+from markdown_it import MarkdownIt
+
+
+class UniqueLoader(yaml.SafeLoader):
+    def construct_object(self, node, deep=False):
+        try:
+            return super().construct_object(node, deep)
+        except (ValueError, TypeError, LookupError, AttributeError, OverflowError):
+            # 标量转换异常可能包含原值，只保留出错节点的位置。
+            raise yaml.MarkedYAMLError(problem_mark=node.start_mark) from None
+
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(node.value):
+            raise yaml.YAMLError("重复字段")
+        return mapping
+
+
+def read_mapping(text, label, line_offset=0):
+    try:
+        data = yaml.load(text, Loader=UniqueLoader)
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        location = f"第 {mark.line + 1 + line_offset} 行" if mark else ""
+        raise ValueError(
+            f"{label}{location}解析失败，请检查 YAML 语法、字段类型和重复字段"
+        ) from None
+    if not isinstance(data, dict):
+        raise TypeError(f"{label}应为 YAML 映射，请检查缩进和字段")
+    return data
+
+
+def check_path(pattern, label):
+    if (
+        not isinstance(pattern, str)
+        or not pattern.strip()
+        or "\\" in pattern
+        or Path(pattern).anchor
+        or ".." in Path(pattern).parts
+    ):
+        raise ValueError(f"{label} 的路径无效，请使用项目内以 / 分隔的相对路径")
+
+
+def check_patterns(patterns, label):
+    if not isinstance(patterns, list) or not patterns:
+        raise ValueError(f"{label} 需要非空的路径模式列表，请检查配置")
+    for pattern in patterns:
+        check_path(pattern, label)
+
+
+def load_config(path):
+    config = read_mapping(path.read_text(encoding="utf-8-sig"), "审计配置")
+    rules = {"allowed_paths", "indexes", "frontmatter", "max_lines", "links"}
+    if config.keys() - rules - {"include", "exclude"}:
+        raise ValueError("配置含未知字段，请对照审计指南检查拼写")
+    for key in ("include", "exclude", "allowed_paths"):
+        if key in config:
+            check_patterns(config[key], key)
+    if not isinstance(config.get("links", False), bool):
+        raise TypeError("links 应为布尔值，请使用 true 或 false")
+    for key in ("indexes", "frontmatter", "max_lines"):
+        if key not in config:
+            continue
+        if not isinstance(config[key], dict) or not config[key]:
+            raise ValueError(f"{key} 应为非空映射，请按路径配置规则")
+        for pattern, value in config[key].items():
+            check_path(pattern, key)
+            if key == "indexes":
+                if (
+                    any(c in pattern for c in "*?[")
+                    or Path(pattern).as_posix() != pattern
+                ):
+                    raise ValueError("indexes 的键请使用精确路径，例如 docs/INDEX.md")
+                check_patterns(value, key)
+            elif key == "max_lines":
+                if type(value) is not int or value < 1:
+                    raise ValueError("max_lines 上限无效，请使用正整数")
+            else:
+                if not isinstance(value, dict) or not value:
+                    raise ValueError("frontmatter 需要字段映射，请指定至少一个必填字段")
+                for field, allowed in value.items():
+                    if (
+                        not isinstance(field, str)
+                        or not field.strip()
+                        or not isinstance(allowed, list)
+                        or not all(isinstance(item, str) for item in allowed)
+                    ):
+                        raise ValueError(
+                            "frontmatter 请使用字段名和允许的字符串列表，空列表表示仅检查必填"
+                        )
+    if not any(config.get(key) for key in rules):
+        raise ValueError("没有启用检查，请至少配置一项审计规则")
+    return config
+
+
+def matches(path, patterns):
+    return any(path.full_match(pattern, case_sensitive=True) for pattern in patterns)
+
+
+def walk_error(error):
+    raise error
+
+
+def documents(root, config):
+    included = config.get("include", ["**"])
+    excluded = config.get("exclude", [])
+    if "**" in excluded:
+        return
+    # 只进入可能包含匹配文件的父目录。末尾的 ** 还覆盖任意深度的子目录。
+    include_dirs = []
+    for pattern in map(Path, included):
+        include_dirs.extend(pattern.parents[:-1])
+        if pattern.name == "**":
+            include_dirs.append(pattern)
+    # 只有明确覆盖整棵子树的模式才能剪枝，docs/* 仍须遍历 docs/sub。
+    skip_dirs = [".tmp/agents"]
+    skip_dirs.extend(p.removesuffix("/**") for p in excluded if p.endswith("/**"))
+    for directory, dirs, files in root.walk(on_error=walk_error):
+        base = directory.relative_to(root)
+        dirs[:] = [
+            d
+            for d in dirs
+            if d != ".git"
+            and matches(base / d, include_dirs)
+            and not matches(base / d, skip_dirs)
+        ]
+        for name in files:
+            path = base / name
+            if path.suffix.lower() not in (".md", ".markdown"):
+                continue
+            if not matches(path, included) or matches(path, excluded):
+                continue
+            # 不跟随符号链接，状态查询失败时保留 OSError。
+            if stat.S_ISREG((root / path).lstat().st_mode):
+                yield path
+
+
+def split_header(lines, required):
+    if lines and lines[0].rstrip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].rstrip() == "---":
+                header = "\n".join(lines[1:i])
+                if not required:
+                    # 普通分隔线之间也可能包含正文链接。
+                    try:
+                        read_mapping(header, "Frontmatter")
+                    except (TypeError, ValueError):
+                        break
+                return header, lines[i + 1 :]
+    return None, lines
+
+
+def metadata_errors(header, rules):
+    # 空列表只要求字段存在，其余枚举需同时满足。
+    required = {}
+    for fields in rules:
+        for name, allowed in fields.items():
+            previous = required.setdefault(name, None)
+            if allowed:
+                required[name] = (
+                    allowed
+                    if previous is None
+                    else [v for v in previous if v in allowed]
+                )
+                if not required[name]:
+                    raise ValueError(
+                        f"元数据 {name} 没有共同允许值，请核对重叠的 frontmatter 规则"
+                    )
+    if header is None:
+        yield "缺少完整的 Frontmatter，请用两行 --- 包围 YAML 元数据"
+        return
+    try:
+        data = read_mapping(header, "Frontmatter", line_offset=1)
+    except (TypeError, ValueError) as error:
+        yield str(error)
+        return
+    for name, allowed in required.items():
+        value = data.get(name)
+        if (
+            value is None
+            or value in ([], {})
+            or (isinstance(value, str) and not value.strip())
+        ):
+            yield f"元数据 {name} 缺失或为空，请补充该字段"
+        elif allowed and value not in allowed:
+            # 自定义字段及其允许值可能含凭据，仅展示文档状态的详情。
+            if name != "status":
+                yield f"元数据 {name} 不符合约定，请核对配置中的允许值（已隐藏）"
+            else:
+                actual = (
+                    repr(value)
+                    if isinstance(value, (str, int, float))
+                    else type(value).__name__
+                )
+                yield f"元数据 {name}={actual} 不符合约定，请改为 {', '.join(map(repr, allowed))} 之一"
+
+
+def relative_links(markdown, lines, offset):
+    for block in markdown.parse("\n".join(lines)):
+        for token in block.children or ():
+            if token.type not in ("link_open", "image"):
+                continue
+            href = token.attrGet("href" if token.type == "link_open" else "src")
+            if not href:
+                continue
+            try:
+                url = urlsplit(href)
+            except ValueError:  # 外部 URL 的主机名格式错误也不属于本地检查。
+                continue
+            path = unquote(url.path)
+            if not url.scheme and not url.netloc and path and not Path(path).anchor:
+                yield token.type, path, offset + (block.map[0] if block.map else 0) + 1
+
+
+def resolve_link(root, parent, target, entries, aliases=()):
+    """逐段解析，遇到越界或循环时停下，不探测仓库外的目标。"""
+    current = root / parent
+    pending = list(reversed(Path(target).parts))
+    # Path.parts 会丢掉末尾的 / 和 /.，两者都要求目标是目录。
+    needs_dir = target.endswith(("/", "/."))
+    hops = 0
+    while pending:
+        part = pending.pop()
+        if part == "..":
+            if current == root:
+                return None
+            current = current.parent
+            continue
+        # 大小写不敏感的卷上 exists() 也会接受拼写不同的路径。
+        if current not in entries:
+            entries[current] = set(os.listdir(current))
+        if part not in entries[current]:
+            raise FileNotFoundError
+        if (current / part).is_symlink():
+            hops += 1
+            if hops > 40:
+                return None
+            raw_link = os.readlink(current / part)
+            if not pending and raw_link.endswith(("/", "/.")):
+                needs_dir = True
+            link = Path(raw_link)
+            if link.is_absolute():
+                for prefix in (root, *aliases):
+                    if link.is_relative_to(prefix):
+                        link = link.relative_to(prefix)
+                        break
+                else:
+                    return None
+                current = root
+            pending.extend(reversed(link.parts))
+        else:
+            current /= part
+            if (pending or needs_dir) and not current.is_dir():
+                raise NotADirectoryError
+    return current.relative_to(root)
+
+
+def audit(project, config):
+    root = project.resolve(strict=True)
+    # 只验证用户指定的入口和系统别名，不对文档中的任意链接调用 resolve()。
+    aliases = [project.absolute()]
+    if sys.platform == "darwin":
+        for alias in (Path("/tmp"), Path("/var")):
+            base = alias.resolve()
+            if root.is_relative_to(base):
+                aliases.append(alias / root.relative_to(base))
+    files = sorted(documents(root, config))
+    if not files:
+        raise ValueError("未选中 Markdown 文档，请检查项目路径和 include、exclude")
+    allowed = config.get("allowed_paths")
+    indexes = config.get("indexes", {})
+    check_links = config.get("links", False)
+    registered = {}
+    entries = {}
+    markdown = MarkdownIt("commonmark")
+    errors = []
+    for path in files:
+        name = path.as_posix()
+        if allowed and not matches(path, allowed):
+            errors.append(f"{name} 不在允许范围，请核对归属或路径白名单")
+        limits = [
+            v for p, v in config.get("max_lines", {}).items() if matches(path, [p])
+        ]
+        fields = [
+            v for p, v in config.get("frontmatter", {}).items() if matches(path, [p])
+        ]
+        if not (limits or fields or name in indexes or check_links):
+            continue
+        try:
+            lines = (root / path).read_text(encoding="utf-8-sig").splitlines()
+        except UnicodeDecodeError:
+            raise ValueError(f"{name} 无法按 UTF-8 读取，请检查文档编码") from None
+        if limits and len(lines) > min(limits):
+            errors.append(
+                f"{name} 共 {len(lines)} 行，超过 {min(limits)} 行，请精简或拆分"
+            )
+        header, body = split_header(lines, bool(fields))
+        if fields:
+            errors.extend(f"{name} {msg}" for msg in metadata_errors(header, fields))
+        if name in indexes:
+            registered[name] = set()
+        if check_links or name in indexes:
+            for kind, href, line in relative_links(
+                markdown, body, len(lines) - len(body)
+            ):
+                if kind == "image" and not check_links:
+                    continue
+                try:
+                    target = resolve_link(root, path.parent, href, entries, aliases)
+                except (FileNotFoundError, NotADirectoryError) as error:
+                    if check_links:
+                        reason = (
+                            "将文件当作目录，请核对路径和末尾斜杠"
+                            if isinstance(error, NotADirectoryError)
+                            else "不存在或大小写不符，请核对相对路径和各级名称"
+                        )
+                        errors.append(f"{name}:{line} 引用 {href!r} {reason}")
+                    continue
+                if target is None:
+                    if check_links:
+                        errors.append(
+                            f"{name}:{line} 引用 {href!r} 越界或循环，请改用项目内路径"
+                        )
+                    continue
+                if target.parts[:2] == (".tmp", "agents"):
+                    if check_links:
+                        errors.append(
+                            f"{name}:{line} 引用 {href!r} 指向自留地 .tmp/agents/，正式文档不得依赖自留地"
+                        )
+                    continue
+                if name in indexes and kind == "link_open":
+                    registered[name].add(target.as_posix())
+    for index, patterns in indexes.items():
+        if index not in registered:
+            errors.append(f"{index} 索引不存在或未纳入检查，请核对索引路径和检查范围")
+            continue
+        for path in files:
+            if (
+                path.as_posix() != index
+                and matches(path, patterns)
+                and path.as_posix() not in registered[index]
+            ):
+                errors.append(f"{path.as_posix()} 未登记，请在 {index} 添加相对链接")
+    return len(files), errors
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse 的原始错误可能包含参数值。
+        reason = "命令行参数无效"
+        if "--config" in message:
+            reason = "请用 --config 指定配置路径"
+        elif "项目路径" in message:
+            reason = "缺少项目路径"
+        self.exit(2, f"[错误] {reason}，请使用 --help 查看用法。\n")
+
+
+def main():
+    parser = Parser(description=__doc__, add_help=False, allow_abbrev=False)
+    parser.add_argument(
+        "root", type=Path, metavar="项目路径", help="作为相对路径基准的项目目录"
+    )
+    parser.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        metavar="配置路径",
+        help="显式指定 YAML 配置文件",
+    )
+    parser.add_argument("-h", "--help", action="help", help="显示帮助并退出")
+    try:
+        args, extra = parser.parse_known_args()
+        if extra:
+            option = extra[0].partition("=")[0]
+            reason = "存在多余参数"
+            if "--" not in sys.argv and re.fullmatch(
+                r"--[A-Za-z][A-Za-z0-9_-]*", option
+            ):
+                reason = f"未知选项 {option}"
+            parser.exit(2, f"[错误] {reason}，请使用 --help 查看用法。\n")
+        count, errors = audit(args.root, load_config(args.config))
+    except (OSError, TypeError, ValueError, RecursionError) as error:
+        print(
+            f"[错误] {error}。请检查路径、权限、UTF-8 编码和审计规则。", file=sys.stderr
+        )
+        return 2
+    for issue in errors:
+        print(f"[错误] {issue}", file=sys.stderr)
+    print(f"已检查 {count} 篇文档，发现 {len(errors)} 个问题。")
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

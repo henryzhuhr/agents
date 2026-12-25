@@ -45,3 +45,13 @@ npx skills add henryzhuhr/agents --agent universal --skill python-app-skeleton
 ```bash
 npx skills add henryzhuhr/agents --agent universal --skill mac-disk-review
 ```
+
+### 工作流（workflows）
+
+#### doc-governance
+
+[doc-governance](./skills/workflows/doc-governance/SKILL.md) 用于编写、审阅和整理项目文档，按读者任务验收说明是否可用，核对规格与实现，隔离 Agent 过程资料，并附带只读链接与结构审计脚本。
+
+```bash
+npx skills add henryzhuhr/agents --agent universal --skill doc-governance
+```
