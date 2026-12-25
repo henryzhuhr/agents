@@ -1,4 +1,4 @@
 interface:
   display_name: "Python App Skeleton"
-  short_description: "用 uv 搭建和审查 Python CLI、轻量 HTTP 服务或可发布的库"
+  short_description: "用 uv 初始化和审查 Python CLI、HTTP、Worker、gRPC 和库项目"
   default_prompt: "使用 $python-app-skeleton 搭建一个由 uv 管理的 Python 项目骨架。"

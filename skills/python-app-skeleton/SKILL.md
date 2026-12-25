@@ -1,6 +1,6 @@
 ---
 name: python-app-skeleton
-description: 规划、初始化、裁剪或审查使用 Astral uv 管理的 Python 项目骨架，适用于 CLI、批处理、轻量 HTTP 服务和可分发的库的目录、依赖、入口、锁文件及测试。普通业务逻辑修改无需触发。
+description: 规划、初始化、裁剪或审查使用 Astral uv 管理的 Python 项目骨架，适用于 CLI、批处理、HTTP、Worker、gRPC、纯库和 uv workspace，可按需接入 SQL、Redis 或消息队列。普通业务逻辑修改无需触发。
 ---
 
 # Python 项目骨架
@@ -19,9 +19,17 @@ description: 规划、初始化、裁剪或审查使用 Astral uv 管理的 Pyth
 
 ## 选择入口
 
-- CLI 或批处理选 [cli.py](assets/python-app/src/python_app/cli.py) 和 [test_cli.py](assets/python-app/tests/test_cli.py)。将 `[project.scripts]` 的命令指向实际包的 `cli:main`，例如 `my-tool = "my_tool.cli:main"`。无需第三方运行依赖。
-- HTTP 服务或双入口按[服务入口](references/http.md)接入。双入口同时执行上面的 CLI 步骤。
+- 最小 CLI 选 [cli.py](assets/python-app/src/python_app/cli.py) 和 [test_cli.py](assets/python-app/tests/test_cli.py)。将 `[project.scripts]` 的命令指向实际包的 `cli:main`，例如 `my-tool = "my_tool.cli:main"`。无需第三方运行依赖。需要文件或管道输入时看[批处理](references/commands.md)。
+- 轻量 HTTP 或双入口按[服务入口](references/http.md)接入。双入口同时执行上面的 CLI 步骤。需要用户查询、配置、日志和探针时改用[进阶 HTTP 服务](references/service.md)。
+- 单次任务或周期执行见 [Worker](references/worker.md)，协议生成和 RPC 见 [gRPC](references/grpc.md)，多包协作和独立部署见 [workspace](references/workspace.md)。
 - 仅需可导入的 API 时按[纯库](references/library.md)实现。只打包 CLI 时保留命令入口。
+
+## 按需扩展
+
+只取用需要的实现和测试，保持包初始化无副作用。未要求基础设施时不引入客户端、迁移工具或容器配置。
+
+- 按需接入 [SQLite 或 MySQL](references/database.md)、[Redis](references/redis.md)、[Kafka](references/kafka.md) 或 [RabbitMQ](references/rabbitmq.md)。
+- 单独处理[配置](references/config.md)、[日志](references/logging.md)、[编码规范](references/coding-standards.md)或[项目审查](references/review.md)时直接进入对应页。
 
 ## 用 uv 管理依赖
 
