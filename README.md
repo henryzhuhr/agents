@@ -33,3 +33,11 @@ npx skills add henryzhuhr/agents --skill cpp-app-skeleton
 ```bash
 npx skills add henryzhuhr/agents --skill mac-disk-review
 ```
+
+### 🐍 python-app-skeleton
+
+[python-app-skeleton](./skills/python-app-skeleton/SKILL.md) 提供以 uv 管理依赖和锁文件的 Python 项目骨架，先用 `uv init` 初始化，再按同一份骨架选择 CLI、HTTP、Worker、gRPC 或纯库。按需扩展数据库、缓存、消息队列和多包 workspace。
+
+```bash
+npx skills add henryzhuhr/agents --skill python-app-skeleton
+```

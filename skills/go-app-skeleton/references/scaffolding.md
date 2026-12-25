@@ -24,7 +24,7 @@
 
 ## 换模块名
 
-更新 `go.mod`、手写 Go 源码、测试、文档和 `.golangci.yml` 中的 gci 前缀。只在保留自定义协议时更新 `.proto` 的 `go_package` 并[重新生成](code-generation.md)。没有自定义协议时省去 `pkg/grpc/` 及相关生成目标。保留所需隐藏文件，不复制本地凭据或临时产物。
+更新 `go.mod`、手写 Go 源码、测试、文档和 `.golangci.yml` 中的 gci 前缀。只在保留自定义协议时更新 `.proto` 的 `go_package` 并[重新生成](code-generation.md)。首次换名后用 `go mod tidy` 生成应用的 `go.sum`；保留协议生成工具时，按照代码生成说明单独初始化工具模块。没有自定义协议时省去 `pkg/grpc/` 及相关生成目标。保留所需隐藏文件，不复制本地凭据或临时产物。
 
 ## 验收
 

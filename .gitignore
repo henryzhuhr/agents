@@ -15,6 +15,8 @@
 # ========================
 bin/
 uv.lock
+# 只忽略 Go 骨架仓库内试跑时生成的校验文件。
+/skills/go-app-skeleton/assets/go-app-skeleton/**/go.sum
 tmp/
 tmps/
 temp/

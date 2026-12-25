@@ -4,7 +4,7 @@
 
 ## 快速运行
 
-在本目录使用 Go 1.25 或更高版本。
+在本目录使用 Go 1.25 或更高版本，并遵守所选依赖的最低 Go 版本。模板不附带 `go.sum`；确定模块名及依赖后，先运行 `go mod tidy`。独立项目应提交 `go.mod` 及生成的 `go.sum`（无外部依赖时可能不生成）。
 
 ```sh
 go run ./cmd/api -config configs/config.example.yaml
@@ -101,6 +101,7 @@ RPC 的 ID 为 0 时返回 InvalidArgument，用户不存在返回 NotFound。�
 在模块根目录执行以下命令。生成需要 POSIX sh、find 和 protoc 31.1（可通过 `PROTOC` 指定可执行文件路径）。[独立工具模块](pkg/grpc/tools/go.mod) 固定两个 Go 插件的版本，首次运行需要下载依赖，无需全局安装插件。
 
 ```sh
+GOWORK=off go -C pkg/grpc/tools mod tidy  # 独立插件模块首次初始化
 go generate ./...  # 或 make generate。只生成协议可用 make proto
 go test ./...
 git status --short -- pkg/grpc

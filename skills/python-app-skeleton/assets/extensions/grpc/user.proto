@@ -1,0 +1,12 @@
+syntax = "proto3";
+package user.v1;
+
+service UserService {
+  rpc GetProfile(GetProfileRequest) returns (Profile);
+}
+
+message GetProfileRequest { int64 id = 1; }
+message Profile {
+  int64 id = 1;
+  string name = 2;
+}
