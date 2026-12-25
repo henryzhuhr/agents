@@ -1,5 +1,7 @@
 """Run one cooperative task at a time."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import logging

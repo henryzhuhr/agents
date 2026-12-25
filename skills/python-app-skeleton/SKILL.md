@@ -20,7 +20,7 @@ description: 规划、初始化、裁剪或审查使用 Astral uv 管理的 Pyth
 ## 选择入口
 
 - 最小 CLI 选 [cli.py](assets/python-app/src/python_app/cli.py) 和 [test_cli.py](assets/python-app/tests/test_cli.py)。将 `[project.scripts]` 的命令指向实际包的 `cli:main`，例如 `my-tool = "my_tool.cli:main"`。无需第三方运行依赖。需要文件或管道输入时看[批处理](references/commands.md)。
-- 轻量 HTTP 或双入口按[服务入口](references/http.md)接入。双入口同时执行上面的 CLI 步骤。需要用户查询、配置、日志和探针时改用[进阶 HTTP 服务](references/service.md)。
+- 轻量 HTTP 或双入口按[服务入口](references/http.md)接入。双入口同时执行上面的 CLI 步骤。需要分层配置、结构化日志、异常处理和探针时改用[进阶 HTTP 服务](references/service.md)。
 - 单次任务或周期执行见 [Worker](references/worker.md)，协议生成和 RPC 见 [gRPC](references/grpc.md)，多包协作和独立部署见 [workspace](references/workspace.md)。
 - 仅需可导入的 API 时按[纯库](references/library.md)实现。只打包 CLI 时保留命令入口。
 
@@ -38,7 +38,7 @@ description: 规划、初始化、裁剪或审查使用 Astral uv 管理的 Pyth
 
 ## 验证
 
-在项目根目录运行 `uv lock --check`、`uv sync --locked`，用 `uv run --locked python -V` 核对实际解释器。workspace 使用根目录的共享锁，在目标成员目录执行其测试和入口。
+在项目根目录运行 `uv lock --check`、`uv sync --locked`，用 `uv run --locked python -V` 核对实际解释器。虚拟 workspace 根使用共享锁并执行 `uv sync --locked --all-packages`（或 `--package <成员>`），按成员运行其测试和入口。
 
 - 新项目默认运行 `uv run --locked python -m unittest discover -s tests -v`。可选 HTTP 依赖按服务页分别验证基础和完整环境。
 - 已有项目先从 README、任务脚本或 CI 确认测试命令、执行目录和配置，按原命令运行。沿用该项目的测试工具编写新增测试。

@@ -34,7 +34,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         with ExitStack() as stack:
             if args.file == "-":
                 raw = getattr(sys.stdin, "buffer", None)
-                lines = (line.decode("utf-8") for line in raw) if raw is not None else sys.stdin
+                lines = (
+                    (line.decode("utf-8") for line in raw)
+                    if raw is not None
+                    else sys.stdin
+                )
             else:
                 lines = stack.enter_context(open(args.file, encoding="utf-8"))
             for line in lines:

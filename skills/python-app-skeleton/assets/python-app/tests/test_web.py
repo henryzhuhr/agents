@@ -7,7 +7,10 @@ class HealthTest(TestCase):
     def test_health_route(self):
         from python_app.web import app, health
 
-        routes = {(route.path, method): route.endpoint for route in app.routes
-                  for method in route.methods}
+        routes = {
+            (route.path, method): route.endpoint
+            for route in app.routes
+            for method in route.methods
+        }
         self.assertIs(routes["/healthz", "GET"], health)
         self.assertEqual(health(), {"status": "ok"})

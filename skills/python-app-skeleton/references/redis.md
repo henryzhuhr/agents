@@ -1,8 +1,8 @@
 # Redis 缓存
 
-仅在独立的开发目录使用示例 Compose 文件，设置唯一的 `COMPOSE_PROJECT_NAME`，先确认回环端口空闲。清理时只针对该测试项目，临时数据卷确认可丢弃后用 `docker compose down -v`。
+只在确有缓存或共享状态需求时复制 [cache.py](../assets/extensions/redis/cache.py) 到应用包，运行 `uv add redis`。
 
-只在确有缓存或共享状态需求时复制 [cache.py](../assets/extensions/redis/cache.py) 到应用包，运行 `uv add 'redis>=6,<9'`。本地验证可单独复制 [compose.yaml](../assets/extensions/redis/compose.yaml) 并执行以下命令，示例路径按实际包名替换。
+本地验证仅在独立的开发目录使用示例 Compose 文件，设置唯一的 `COMPOSE_PROJECT_NAME`，先确认回环端口空闲。清理时只针对该测试项目，临时数据卷确认可丢弃后用 `docker compose down -v`。可单独复制 [compose.yaml](../assets/extensions/redis/compose.yaml) 并执行以下命令，示例路径按实际包名替换。
 
 ```sh
 docker compose up -d --wait redis

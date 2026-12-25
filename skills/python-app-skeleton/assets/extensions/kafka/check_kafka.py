@@ -1,4 +1,4 @@
-"""Run next to kafka_io.py against a disposable development broker."""
+"""Run outside src/ against a disposable development broker; replace python_service."""
 
 import asyncio
 import os
@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from aiokafka import AIOKafkaConsumer
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
-from kafka_io import consume, producer, publish
+from python_service.kafka_io import consume, producer, publish
 
 
 async def check():

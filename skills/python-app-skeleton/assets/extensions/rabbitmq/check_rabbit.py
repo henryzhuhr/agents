@@ -1,10 +1,10 @@
-"""Run next to rabbit_io.py against an isolated development broker."""
+"""Run outside src/ against an isolated development broker; replace python_service."""
 
 import asyncio
 import os
 from uuid import uuid4
 
-from rabbit_io import broker, consume, publish
+from python_service.rabbit_io import broker, consume, publish
 
 
 async def check():

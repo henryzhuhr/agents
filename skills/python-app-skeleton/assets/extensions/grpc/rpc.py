@@ -1,9 +1,13 @@
 """Local plaintext gRPC example sharing the user use case."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import logging
 import signal
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import grpc
 
@@ -14,16 +18,26 @@ logger = logging.getLogger(__name__)
 
 
 class AccessLog(grpc.aio.ServerInterceptor):
-    async def intercept_service(self, continuation, handler_call_details):
+    async def intercept_service(
+        self,
+        continuation: Callable[
+            [grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler | None]
+        ],
+        handler_call_details: grpc.HandlerCallDetails,
+    ) -> grpc.RpcMethodHandler | None:
         logger.info("RPC %s", handler_call_details.method)
         return await continuation(handler_call_details)
 
 
 class Users(user_pb2_grpc.UserServiceServicer):
-    def __init__(self, reader: Reader):
+    def __init__(self, reader: Reader) -> None:
         self.reader = reader
 
-    async def GetProfile(self, request, context):
+    async def GetProfile(
+        self,
+        request: user_pb2.GetProfileRequest,
+        context: grpc.aio.ServicerContext[Any, Any],
+    ) -> user_pb2.Profile:
         try:
             async with asyncio.timeout(3):
                 user = await profile(self.reader, request.id)

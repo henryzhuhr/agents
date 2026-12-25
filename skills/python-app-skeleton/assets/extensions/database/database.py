@@ -1,5 +1,7 @@
 """Async SQLAlchemy user reader. Install alongside users.py."""
 
+from __future__ import annotations
+
 import asyncio
 import os
 from collections.abc import AsyncIterator
@@ -45,7 +47,7 @@ class SqlReader:
 
 def make_engine() -> AsyncEngine:
     url = os.environ["DATABASE_URL"]
-    options = {}
+    options: dict[str, object] = {}
     if url.startswith("mysql+asyncmy:") and "MYSQL_PUBLIC_KEY" in os.environ:
         options["server_public_key"] = Path(os.environ["MYSQL_PUBLIC_KEY"]).read_bytes()
     return create_async_engine(
