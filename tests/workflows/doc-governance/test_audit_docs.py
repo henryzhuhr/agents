@@ -149,7 +149,13 @@ class AuditTests(unittest.TestCase):
         (self.root / "broken").symlink_to("guide.md/")
         (self.root / "folder").symlink_to("docs", target_is_directory=True)
         index = 'indexes: {INDEX.md: ["*.md"]}'
-        invalid = ("guide.md/", "guide.md/.", "guide.md/../other.md", "alias/", "broken")
+        invalid = (
+            "guide.md/",
+            "guide.md/.",
+            "guide.md/../other.md",
+            "alias/",
+            "broken",
+        )
         self.put("INDEX.md", " ".join(f"[错误]({path})" for path in invalid))
         issues = self.audit(index + "\nlinks: true", 1)
         for path in invalid:

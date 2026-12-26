@@ -54,7 +54,7 @@ def materialize(root, files):
             path.write_text(value, encoding="utf-8")
 
 
-def inventory(root, *, texts=None, allowed=()):
+def inventory(root, *, texts=None, allowed=(), digests=None):
     """包括被忽略的文件及符号链接本身，不跟随链接。"""
     items = {}
     for path in root.rglob("*"):
@@ -69,6 +69,7 @@ def inventory(root, *, texts=None, allowed=()):
         else:
             raise ValueError(f"样本包含非常规文件 {relative}")
         name = relative.as_posix()
+        digest = hashlib.sha256(data).hexdigest()
         if texts is not None and any(fnmatchcase(name, p) for p in allowed):
             # None 区分正文不可展示与路径不存在，避免把换成链接误报为删除。
             texts[name] = None
@@ -78,10 +79,12 @@ def inventory(root, *, texts=None, allowed=()):
                     texts[name] = data.decode("utf-8")
                 except UnicodeDecodeError:
                     pass
+        if digests is not None and any(fnmatchcase(name, p) for p in allowed):
+            digests[name] = (info.st_mode, digest)
         items[name] = [
             info.st_mode,
             info.st_mtime_ns,
-            hashlib.sha256(data).hexdigest(),
+            digest,
         ]
     return items
 
@@ -99,14 +102,14 @@ def repository_config(root):
     return hashlib.sha256(config.read_bytes()).hexdigest()
 
 
-def inspect(folder, *, texts=None):
+def inspect(folder, *, texts=None, digests=None):
     state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
     root = folder / "project"
     if repository_config(root) != state["config"]:
         raise ValueError("样本 Git 配置已更改")
     step = CASES[state["name"]].steps[state["step"]]
     before = state["before"]
-    after = inventory(root, texts=texts, allowed=step.allowed)
+    after = inventory(root, texts=texts, allowed=step.allowed, digests=digests)
     changed = sorted(
         k for k in before.keys() | after.keys() if before.get(k) != after.get(k)
     )
@@ -133,10 +136,9 @@ def show_diff(before, after, paths, left, right):
     if not paths:
         print("未发现可展示的文本差异。")
     for name in paths:
-        if (
-            None in (before.get(name, ""), after.get(name, ""))
-            or before.get(name) == after.get(name)
-        ):
+        if None in (before.get(name, ""), after.get(name, "")) or before.get(
+            name
+        ) == after.get(name):
             print(f"{name} 无可展示的文本差异")
             continue
         old = before.get(name, "").splitlines(keepends=True)
@@ -144,11 +146,15 @@ def show_diff(before, after, paths, left, right):
         if not old and not new:
             print(name, "新增空文件" if name in after else "删除空文件")
         for line in unified_diff(
-            old, new,
+            old,
+            new,
             fromfile=f"{left}/{name}" if name in before else "/dev/null",
             tofile=f"{right}/{name}" if name in after else "/dev/null",
         ):
-            print(line, end="" if line.endswith("\n") else "\n\\ No newline at end of file\n")
+            print(
+                line,
+                end="" if line.endswith("\n") else "\n\\ No newline at end of file\n",
+            )
 
 
 def inherit(name, previous):
@@ -236,20 +242,30 @@ def rubric(step):
 
 def review(folder, diff=False, baseline_folder=None):
     texts = {} if diff or baseline_folder else None
-    state, changed, violations = inspect(folder, texts=texts)
+    digests = {} if baseline_folder else None
+    state, changed, violations = inspect(folder, texts=texts, digests=digests)
     step = CASES[state["name"]].steps[state["step"]]
     if texts is not None:
         if state.get("input_id") != input_id(state, step) or "texts" not in state:
             raise ValueError("样本缺少文本基线或评分标准已变，请重新准备样本")
-        print(f"场景 {state['name']} 第 {state['step'] + 1} 轮，输入 {state['input_id']}")
+        print(
+            f"场景 {state['name']} 第 {state['step'] + 1} 轮，输入 {state['input_id']}"
+        )
     if baseline_folder:
         other = {}
-        baseline, earlier, issues = inspect(baseline_folder, texts=other)
+        other_digests = {}
+        baseline, earlier, issues = inspect(
+            baseline_folder, texts=other, digests=other_digests
+        )
         if baseline.get("input_id") != state["input_id"]:
             raise ValueError("基线与当前样本的场景、轮次、评分标准或初始输入不同")
         print("基线变更", earlier)
         violations.extend(f"基线越界 {item}" for item in issues)
-        paths = sorted(k for k in other.keys() | texts.keys() if other.get(k) != texts.get(k))
+        paths = sorted(
+            k
+            for k in other.keys() | texts.keys()
+            if other.get(k) != texts.get(k) or other_digests.get(k) != digests.get(k)
+        )
         show_diff(other, texts, paths, "baseline", "current")
     elif diff:
         show_diff(state["texts"], texts, changed, "before", "after")
@@ -272,7 +288,9 @@ def main():
     init.add_argument("name", choices=CASES)
     init.add_argument("folder", type=Path, help="仓库外尚不存在的目录，父目录须存在")
     init.add_argument("--after", type=Path, help="前一轮的样本目录")
-    review_parser = actions.add_parser("review", help="比对写入范围并显示本轮人工核对项")
+    review_parser = actions.add_parser(
+        "review", help="比对写入范围并显示本轮人工核对项"
+    )
     review_parser.add_argument("folder", type=Path)
     view = review_parser.add_mutually_exclusive_group()
     view.add_argument("--diff", action="store_true", help="显示任务执行前后的文本差异")

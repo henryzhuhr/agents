@@ -131,7 +131,9 @@ class ScenarioTests(unittest.TestCase):
         args = ["--diff"] if baseline is None else ["--baseline", baseline]
         result = subprocess.run(
             [sys.executable, "-B", run.__file__, "review", folder, *args],
-            cwd=self.base, capture_output=True, text=True,
+            cwd=self.base,
+            capture_output=True,
+            text=True,
         )
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, expected, output)
@@ -184,6 +186,23 @@ class ScenarioTests(unittest.TestCase):
             run.prepare("growth", self.base / (folder.name + "2"), folder)
         output = self.evidence(self.base / "b2", expected=2, baseline=self.base / "a2")
         self.assertIn("初始输入不同", output)
+
+    def test_compare_reports_non_text_differences_without_leaking_targets(self):
+        a, b = self.base / "a", self.base / "b"
+        for folder, target in ((a, "one.md"), (b, "two.md")):
+            run.prepare("option", folder)
+            readme = folder / "project/README.md"
+            readme.unlink()
+            readme.symlink_to(target)
+        output = self.evidence(b, baseline=a)
+        self.assertIn("README.md 无可展示的文本差异", output)
+        self.assertNotIn("one.md", output)
+        self.assertNotIn("two.md", output)
+
+        (b / "project/README.md").unlink()
+        (b / "project/README.md").symlink_to("one.md")
+        same = self.evidence(b, baseline=a)
+        self.assertIn("未发现可展示的文本差异", same)
 
 
 if __name__ == "__main__":
