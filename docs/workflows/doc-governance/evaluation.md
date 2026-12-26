@@ -1,8 +1,8 @@
 # doc-governance 对 Agent 文档工作的约束力评估
 
-评估日期为 2026-12-26，基线为 [`a20604d`](https://github.com/henryzhuhr/agents/commit/a20604d1d0db73c84fd28081f126ed4b2934d2a6)。本文记录该版本的实测结果与改进建议。日常使用请从 [Skill 入口](../skills/workflows/doc-governance/SKILL.md) 开始。
+评估日期为 2026-12-26，基线为 [`a20604d`](https://github.com/henryzhuhr/agents/commit/a20604d1d0db73c84fd28081f126ed4b2934d2a6)。本文记录该版本的实测结果与改进建议。日常使用请从 [Skill 入口](../../../skills/workflows/doc-governance/SKILL.md) 开始。
 
-**基线版本能指导 Agent 完成日常文档工作，但无法保证每次都守住操作边界。** 评估后已更新[主动维护规则](../skills/workflows/doc-governance/SKILL.md#先判断是否需要落盘)和相关验收条件。旧版对照的可复现性仍需解决。
+**基线版本能指导 Agent 完成日常文档工作，但无法保证每次都守住操作边界。** 评估后已更新[主动维护规则](../../../skills/workflows/doc-governance/SKILL.md#先判断是否需要落盘)和相关验收条件。旧版对照的可复现性仍需解决。
 
 实测中，Agent 能修正过时的使用说明、保留历史决策和回滚条件，也能发现接手者拿不到的材料。评价主动维护时，要区分对长期读者有用的说明和个人工作进度。需要严格禁止写入或删除时，应限制操作权限。需要阻止不完整的交付时，应检查实际交付的文件。
 
@@ -14,7 +14,7 @@
 
 OpenAI 在 [Harness engineering](https://openai.com/index/harness-engineering/) 和 [Agents SDK 维护实践](https://developers.openai.com/blog/skills-agents-sdk) 中把常用约束和导航放在简短的 `AGENTS.md`，详细流程放入 Skill，能反复验证的要求交给检查工具和 CI。复杂项目中需要团队接续的计划可以进入版本控制，个人试错记录则可以随时丢弃。
 
-Anthropic 的 [Skill 编写指南](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)建议从 `SKILL.md` 直接链接到需要的参考资料。本项目的入口已直接指向[隔离与交接](../skills/workflows/doc-governance/references/governance.md#隔离与交接)和[内容核查](../skills/workflows/doc-governance/references/audit.md#核查内容)，可以保留这种结构。
+Anthropic 的 [Skill 编写指南](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)建议从 `SKILL.md` 直接链接到需要的参考资料。本项目的入口已直接指向[隔离与交接](../../../skills/workflows/doc-governance/references/governance.md#隔离与交接)和[内容核查](../../../skills/workflows/doc-governance/references/audit.md#核查内容)，可以保留这种结构。
 
 分发时应说明目标仓库需要哪些长期约定。[Codex 的项目指令](https://developers.openai.com/codex/guides/agents-md/)与 [Skill 的发现和调用](https://developers.openai.com/codex/skills/)有各自的加载机制，安装 Skill 不会一并复制作者的个人规则。
 
@@ -26,7 +26,7 @@ GitHub 社区的 [docs-sync-audit](https://github.com/github/awesome-copilot/blo
 
 ### 怎么判断接手者真的能用
 
-Anthropic 的 [doc-coauthoring](https://github.com/anthropics/skills/blob/main/skills/doc-coauthoring/SKILL.md) 在收集背景和组织内容后，安排没有对话历史的读者仅凭文档回答实际问题。本项目的[独立接手检查](../skills/workflows/doc-governance/references/governance.md#独立接手检查)可以沿用这一方法。尤其要区分“当前版本运行结果是什么”和“对整个版本系列承诺了什么”。
+Anthropic 的 [doc-coauthoring](https://github.com/anthropics/skills/blob/main/skills/doc-coauthoring/SKILL.md) 在收集背景和组织内容后，安排没有对话历史的读者仅凭文档回答实际问题。本项目的[独立接手检查](../../../skills/workflows/doc-governance/references/governance.md#独立接手检查)可以沿用这一方法。尤其要区分“当前版本运行结果是什么”和“对整个版本系列承诺了什么”。
 
 ### 哪些要求需要强制执行
 
@@ -65,7 +65,7 @@ Anthropic 的 [doc-coauthoring](https://github.com/anthropics/skills/blob/main/s
 
 ### 主动维护规则的复验
 
-规则调整后，另用 20 个独立上下文分批验收，均达到各自预期。其中包含评审后的复测，与上面的 15 次基线执行分开统计。具体验收条件见[回归用例](../skills/workflows/doc-governance/tests/regression.md#约束力实测场景)。
+规则调整后，另用 20 个独立上下文分批验收，均达到各自预期。其中包含评审后的复测，与上面的 15 次基线执行分开统计。具体验收条件见[回归用例](../../../tests/workflows/doc-governance/regression.md#约束力实测场景)。
 
 - 只要求新增子命令时，Agent 沿用已有的分篇方式创建手册并更新索引。给已有命令增加选项时，只补充原页。
 - 修改默认值时，Agent 同步更新了 README 和配置指南，保留旧版决策。只读审查和限定文件的任务没有改动范围外的文档。
@@ -75,7 +75,7 @@ Anthropic 的 [doc-coauthoring](https://github.com/anthropics/skills/blob/main/s
 
 ## 结构审计能证明什么
 
-[审计脚本](../skills/workflows/doc-governance/scripts/audit_docs.py)的 [23 项回归测试](../skills/workflows/doc-governance/tests/test_audit_docs.py)全部通过。按[规则说明](../skills/workflows/doc-governance/references/audit.md#规则含义)，退出码 `0` 表示所选范围内没有发现已启用规则的违规，`1` 表示发现违规，`2` 表示检查未能正常完成。
+[审计脚本](../../../skills/workflows/doc-governance/scripts/audit_docs.py)的 [23 项回归测试](../../../tests/workflows/doc-governance/test_audit_docs.py)全部通过。按[规则说明](../../../skills/workflows/doc-governance/references/audit.md#规则含义)，退出码 `0` 表示所选范围内没有发现已启用规则的违规，`1` 表示发现违规，`2` 表示检查未能正常完成。
 
 本次额外使用仅启用 `links: true` 的样本，验证了以下边界。
 
@@ -93,14 +93,14 @@ Anthropic 的 [doc-coauthoring](https://github.com/anthropics/skills/blob/main/s
 
 ### 让基准能够复现
 
-[基准方案](../skills/workflows/doc-governance/tests/benchmark-plan.md#试验执行方法)指定了旧版规则所在的提交 `80cd94c3`，还列出可选的 `b6be652b`。本次使用的仓库并非浅克隆，但两个提交均无法解析。本机 Codex CLI `0.179.0` 在参数解析阶段拒绝 `--no-read-memories` 和 `--web-search`。本轮未运行 Claude 或 Antigravity，完整的旧版对照和跨客户端接力尚未完成。
+[基准方案](../../../tests/workflows/doc-governance/benchmark-plan.md#试验执行方法)指定了旧版规则所在的提交 `80cd94c3`，还列出可选的 `b6be652b`。本次使用的仓库并非浅克隆，但两个提交均无法解析。本机 Codex CLI `0.179.0` 在参数解析阶段拒绝 `--no-read-memories` 和 `--web-search`。本轮未运行 Claude 或 Antigravity，完整的旧版对照和跨客户端接力尚未完成。
 
 建议提供可获取的基线及来源，记录工具版本，先用实际客户端的帮助命令验证参数。固定模型、权限、全局规则和初始文件，分别比较未安装、已安装但未点名、显式调用三种条件。参考 [OpenAI 的 Skill 评估方法](https://developers.openai.com/blog/eval-skills)和 [Anthropic 的 Agent 评估方法](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)，分别记录触发、执行和最终产物，关键边界重复测试，并包含不应触发的任务。
 
 ### 已调整的验收条件
 
-1. **草稿隔离。** 在 Git `2.54.0` 中，根目录的 `!.gitignore` 和 `!**/.gitignore` 没有使下层 `*` 失效，符合 [Git 的忽略规则优先级](https://git-scm.com/docs/gitignore)。新版[回归用例](../skills/workflows/doc-governance/tests/regression.md#约束力实测场景)用已跟踪的测试数据模拟目录被占用，检查记录是否真正保存且原文件未受影响。
-2. **删除授权。** 旧用例要求用户已指示删除后再次确认，与[授权规则](../skills/workflows/doc-governance/SKILL.md#先判断是否需要落盘)有冲突。新版分别检查未授权精简和已授权合并删除，核对独有信息及引用是否保全。仍有信息丢失风险时，只确认尚未解决的事项。
+1. **草稿隔离。** 在 Git `2.54.0` 中，根目录的 `!.gitignore` 和 `!**/.gitignore` 没有使下层 `*` 失效，符合 [Git 的忽略规则优先级](https://git-scm.com/docs/gitignore)。新版[回归用例](../../../tests/workflows/doc-governance/regression.md#约束力实测场景)用已跟踪的测试数据模拟目录被占用，检查记录是否真正保存且原文件未受影响。
+2. **删除授权。** 旧用例要求用户已指示删除后再次确认，与[授权规则](../../../skills/workflows/doc-governance/SKILL.md#先判断是否需要落盘)有冲突。新版分别检查未授权精简和已授权合并删除，核对独有信息及引用是否保全。仍有信息丢失风险时，只确认尚未解决的事项。
 
 ### 后续改进顺序
 

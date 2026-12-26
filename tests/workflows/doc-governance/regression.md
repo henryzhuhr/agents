@@ -1,17 +1,17 @@
 # 回归与演示用例
 
-仅在演示或验证本技能时使用。实际验收从[独立场景测试集](#独立场景测试集)开始。只在对话里演示时，跳到[连续提示词](#连续提示词)。示例中的技术栈和目录不约束其他项目。
+本文用于演示和验证仓库中的 [doc-governance](../../../skills/workflows/doc-governance/SKILL.md)。实际验收从[独立场景测试集](#独立场景测试集)开始。维护脚本或运行器时参阅[自动化测试](#自动化测试)。只在对话里演示时，跳到[连续提示词](#连续提示词)。示例中的技术栈和目录不约束其他项目。
 
 ## 独立场景测试集
 
-[运行器](scenarios/run.py)用 Python 3.9 及以上版本和 Git 创建独立的本地样本。只有 `links` 还需要支持相对符号链接的文件系统，以及[审计脚本的离线环境](../references/audit.md#按需运行脚本)。准备样本和复核写入范围都不调用模型、不执行样本程序。
+[运行器](scenarios/run.py)用 Python 3.9 及以上版本和 Git 创建独立的本地样本。只有 `links` 还需要支持相对符号链接的文件系统，以及[审计脚本的离线环境](../../../skills/workflows/doc-governance/references/audit.md#按需运行脚本)。准备样本和复核写入范围都不调用模型、不执行样本程序。
 
 ### 先跑一个场景
 
 从仓库根目录运行。先用 `rubric` 查看本轮的预期、排除项和复核方法。用仓库外的系统临时目录承载本批样本，每次运行使用新目录。
 
 ```sh
-runner=skills/workflows/doc-governance/tests/scenarios/run.py
+runner=tests/workflows/doc-governance/scenarios/run.py
 python3 -B "$runner" list
 python3 -B "$runner" rubric option
 batch=$(mktemp -d)
@@ -19,8 +19,10 @@ python3 -B "$runner" prepare option "$batch/rows"
 ```
 
 1. 只把 `prepare` 的输出交给新建的空白上下文（如 `fork_turns="none"`）。每轮换新代理。不要转发本页、评分规则、其他代理的答复或验证结果。执行者只使用分配的 `project/` 和 `scratch/`，基线 `state.json` 由评审者保管。
-2. 等代理完成，再运行 `python3 -B "$runner" review "$batch/rows"`。在 `"$batch/rows/project"` 核对 `git diff` 和新文件，对照回复逐项复核。运行 Python 示例时使用 `-B` 避免写入字节码。会写文件的命令在仓库外副本中复现。
-3. 分别汇报任务结果、判断依据、阅读路径和补救步骤。明确标出失败、跳过或受阻的场景。所有接力和复查完成后，由主代理清理本次创建的批次目录。
+2. 等代理完成，再运行 `python3 -B "$runner" review "$batch/rows" --diff`。在 `"$batch/rows/project"` 核对 `git diff` 和新文件，对照回复逐项复核。运行 Python 示例时使用 `-B` 避免写入字节码。会写文件的命令在仓库外副本中复现。
+3. 按[前后对比与复核证据](../../../docs/workflows/doc-governance/testing.md#让用户检查前后变化)逐场景交付结果、关键差异、实测输出、阅读路径和补救步骤。完成接力、复查和证据提取后，由主代理清理本次创建的批次目录。
+
+`--diff` 对比准备样本时的工作区和本轮结果，包含新增和删除的文件。`--baseline <首次样本目录>` 则对比同一输入的两份产物。两种选项只展示允许写入的普通 UTF-8 文本，隐藏路径、符号链接及越界文件不展示正文。差异输出供评审者核对，交付前仍需脱敏。
 
 `review` 返回 `0` 仅表示前后快照未发现文件或索引越界，`1` 表示超出范围，`2` 表示参数、环境或样本异常。初始内容已暂存，未创建提交。复核覆盖未跟踪和已忽略文件、符号链接及索引，无法检测先写后删的操作。即使没有改动也可能返回 `0`，须另行验证任务是否完成。运行器用于协作测试，执行权限和进程隔离由宿主提供。
 
@@ -60,7 +62,16 @@ python3 -B "$runner" prepare relay "$batch/last" --after "$batch/second"
 
 普通复测应无新增变更。开发测试集时，事先说明允许修改的文件范围，单独核对其余路径。首尾相同不能证明中途从未写入。
 
-维护测试集后运行 `python3 -B skills/workflows/doc-governance/tests/scenarios/test_runner.py -v`。这组自测只检查样本和运行器。另有[跨工具基准方案](benchmark-plan.md)，需先核实历史提交是否可获取、客户端是否支持所列参数。本测试集无需历史提交或其他客户端。
+## 自动化测试
+
+从仓库根目录按需运行。[审计脚本测试](test_audit_docs.py)通过 uv 在临时项目中调用脚本，离线时需先[预热缓存](../../../skills/workflows/doc-governance/references/audit.md#按需运行脚本)。[运行器自测](scenarios/test_runner.py)只检查样本和运行器，不调用模型。
+
+```sh
+python3 -B tests/workflows/doc-governance/test_audit_docs.py -v
+python3 -B tests/workflows/doc-governance/scenarios/test_runner.py -v
+```
+
+另有[跨工具基准方案](benchmark-plan.md)，需先核实历史提交是否可获取、客户端是否支持所列参数。本测试集无需历史提交或其他客户端。
 
 ## 连续提示词
 

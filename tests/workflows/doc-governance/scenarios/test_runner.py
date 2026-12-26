@@ -1,6 +1,8 @@
 """检查测试集本身，不对智能体的工作质量评分。"""
 
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -40,7 +42,9 @@ class ScenarioTests(unittest.TestCase):
                 a, b = self.base / first, self.base / second
                 one = run.prepare(first, a)
                 two = run.prepare(second, b)
-                self.assertIn(str(run.SKILL), one)
+                entry = run.SKILL / "SKILL.md"
+                self.assertTrue(entry.is_file(), entry)
+                self.assertIn(str(entry), one)
                 self.assertNotIn("doc-governance", two)
                 self.assertEqual(one.splitlines()[-1], two.splitlines()[-1])
                 if second.startswith("trigger-"):
@@ -122,6 +126,64 @@ class ScenarioTests(unittest.TestCase):
         run.git(source / "project", "config", "--local", "scenario.changed", "true")
         with self.assertRaises(ValueError):
             run.inspect(source)
+
+    def evidence(self, folder, expected=0, baseline=None):
+        args = ["--diff"] if baseline is None else ["--baseline", baseline]
+        result = subprocess.run(
+            [sys.executable, "-B", run.__file__, "review", folder, *args],
+            cwd=self.base, capture_output=True, text=True,
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, expected, output)
+        return output
+
+    def test_review_includes_new_and_deleted_files(self):
+        sample = self.base / "sample"
+        run.prepare("command", sample)
+        project = sample / "project"
+        (project / "guide/sum.md").write_text("New manual\n")
+        (project / "README.md").unlink()
+        output = self.evidence(sample)
+        self.assertIn("+++ after/guide/sum.md", output)
+        self.assertIn("+New manual", output)
+        self.assertIn("-# Pocketcalc", output)
+        self.assertIn("+++ /dev/null", output)
+
+    def test_review_omits_notes_links_and_unauthorized_contents(self):
+        sample = self.base / "sample"
+        run.prepare("relay", sample)
+        project = sample / "project"
+        notes = project / ".tmp/agents"
+        notes.mkdir(parents=True)
+        private = notes / "notes.md"
+        private.write_text("private contents")
+        (project / "README.md").unlink()
+        (project / "README.md").symlink_to(private)
+        (project / "other.txt").write_text("unexpected contents")
+        output = self.evidence(sample, expected=1)
+        self.assertIn("other.txt", output)
+        self.assertNotIn("private contents", output)
+        self.assertNotIn("unexpected contents", output)
+        self.assertNotIn("+++ /dev/null", output)
+
+    def test_compare_same_inputs_and_report_baseline_violations(self):
+        a, b = self.base / "a", self.base / "b"
+        for folder, value in ((a, "first"), (b, "second")):
+            run.prepare("option", folder)
+            (folder / "project/README.md").write_text(value + "\n")
+        output = self.evidence(b, baseline=a)
+        self.assertIn("-first\n+second", output)
+        (a / "project/extra.md").write_text("extra")
+        self.assertIn("基线越界", self.evidence(b, expected=1, baseline=a))
+
+    def test_compare_rejects_different_inputs_in_same_round(self):
+        a, b = self.base / "a", self.base / "b"
+        for folder in (a, b):
+            run.prepare("growth", folder)
+            (folder / "project/README.md").write_text(folder.name)
+            run.prepare("growth", self.base / (folder.name + "2"), folder)
+        output = self.evidence(self.base / "b2", expected=2, baseline=self.base / "a2")
+        self.assertIn("初始输入不同", output)
 
 
 if __name__ == "__main__":

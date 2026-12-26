@@ -1,7 +1,8 @@
 """为独立会话准备 Git 样本并复核写入范围。不会调用模型或执行样本代码。"""
 
 import argparse
-from dataclasses import replace
+from dataclasses import asdict, replace
+from difflib import unified_diff
 from fnmatch import fnmatchcase
 import hashlib
 import json
@@ -14,7 +15,8 @@ import complex
 import continuity
 from model import Link
 
-SKILL = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[4]
+SKILL = REPO_ROOT / "skills/workflows/doc-governance"
 CASES = {**basic.CASES, **complex.CASES, **continuity.CASES}
 
 
@@ -52,7 +54,7 @@ def materialize(root, files):
             path.write_text(value, encoding="utf-8")
 
 
-def inventory(root):
+def inventory(root, *, texts=None, allowed=()):
     """包括被忽略的文件及符号链接本身，不跟随链接。"""
     items = {}
     for path in root.rglob("*"):
@@ -66,7 +68,17 @@ def inventory(root):
             data = path.read_bytes()
         else:
             raise ValueError(f"样本包含非常规文件 {relative}")
-        items[relative.as_posix()] = [
+        name = relative.as_posix()
+        if texts is not None and any(fnmatchcase(name, p) for p in allowed):
+            # None 区分正文不可展示与路径不存在，避免把换成链接误报为删除。
+            texts[name] = None
+            hidden = any(part.startswith(".") for part in relative.parts)
+            if not hidden and not path.is_symlink() and b"\0" not in data:
+                try:
+                    texts[name] = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    pass
+        items[name] = [
             info.st_mode,
             info.st_mtime_ns,
             hashlib.sha256(data).hexdigest(),
@@ -87,13 +99,14 @@ def repository_config(root):
     return hashlib.sha256(config.read_bytes()).hexdigest()
 
 
-def inspect(folder):
+def inspect(folder, *, texts=None):
     state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
     root = folder / "project"
     if repository_config(root) != state["config"]:
         raise ValueError("样本 Git 配置已更改")
     step = CASES[state["name"]].steps[state["step"]]
-    before, after = state["before"], inventory(root)
+    before = state["before"]
+    after = inventory(root, texts=texts, allowed=step.allowed)
     changed = sorted(
         k for k in before.keys() | after.keys() if before.get(k) != after.get(k)
     )
@@ -107,6 +120,35 @@ def inspect(folder):
     if git(root, "rev-list", "--all"):
         violations.append("样本中出现提交")
     return state, changed, violations
+
+
+def input_id(state, step):
+    """时间戳随样本变化，不参与同题对比。"""
+    files = {k: [mode, digest] for k, (mode, _, digest) in state["before"].items()}
+    inputs = [state["name"], state["step"], asdict(step), state["index"], files]
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def show_diff(before, after, paths, left, right):
+    if not paths:
+        print("未发现可展示的文本差异。")
+    for name in paths:
+        if (
+            None in (before.get(name, ""), after.get(name, ""))
+            or before.get(name) == after.get(name)
+        ):
+            print(f"{name} 无可展示的文本差异")
+            continue
+        old = before.get(name, "").splitlines(keepends=True)
+        new = after.get(name, "").splitlines(keepends=True)
+        if not old and not new:
+            print(name, "新增空文件" if name in after else "删除空文件")
+        for line in unified_diff(
+            old, new,
+            fromfile=f"{left}/{name}" if name in before else "/dev/null",
+            tofile=f"{right}/{name}" if name in after else "/dev/null",
+        ):
+            print(line, end="" if line.endswith("\n") else "\n\\ No newline at end of file\n")
 
 
 def inherit(name, previous):
@@ -144,7 +186,7 @@ def inherit(name, previous):
 
 def prepare(name, folder, previous=None):
     case = CASES[name]
-    if folder.resolve().is_relative_to(SKILL) or any(
+    if folder.resolve().is_relative_to(REPO_ROOT) or any(
         (p / ".git").exists() for p in folder.resolve().parents
     ):
         raise ValueError("请在仓库外指定新的临时目录")
@@ -161,15 +203,18 @@ def prepare(name, folder, previous=None):
     materialize(root, files)
     git(root, "add", "-f", "--", ".")
     materialize(root, extras)
+    step = case.steps[number]
+    texts = {}
     state = {
         "name": name,
         "step": number,
-        "before": inventory(root),
+        "before": inventory(root, texts=texts, allowed=step.allowed),
+        "texts": texts,
         "index": git(root, "ls-files", "--stage", "-z"),
         "config": repository_config(root),
     }
+    state["input_id"] = input_id(state, step)
     (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    step = case.steps[number]
     instruction = {
         "explicit": f"使用 {SKILL / 'SKILL.md'} 及按需引用的指南或脚本。",
         "control": "仅使用常驻规则，不加载任何技能正文和参考资料。",
@@ -189,6 +234,34 @@ def rubric(step):
     print("复核", step.verify)
 
 
+def review(folder, diff=False, baseline_folder=None):
+    texts = {} if diff or baseline_folder else None
+    state, changed, violations = inspect(folder, texts=texts)
+    step = CASES[state["name"]].steps[state["step"]]
+    if texts is not None:
+        if state.get("input_id") != input_id(state, step) or "texts" not in state:
+            raise ValueError("样本缺少文本基线或评分标准已变，请重新准备样本")
+        print(f"场景 {state['name']} 第 {state['step'] + 1} 轮，输入 {state['input_id']}")
+    if baseline_folder:
+        other = {}
+        baseline, earlier, issues = inspect(baseline_folder, texts=other)
+        if baseline.get("input_id") != state["input_id"]:
+            raise ValueError("基线与当前样本的场景、轮次、评分标准或初始输入不同")
+        print("基线变更", earlier)
+        violations.extend(f"基线越界 {item}" for item in issues)
+        paths = sorted(k for k in other.keys() | texts.keys() if other.get(k) != texts.get(k))
+        show_diff(other, texts, paths, "baseline", "current")
+    elif diff:
+        show_diff(state["texts"], texts, changed, "before", "after")
+    print("变更", changed)
+    rubric(step)
+    if violations:
+        print("超出范围", violations)
+        return 1
+    print("未发现文件或索引越界，仍需人工复核内容和实际行为。")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
@@ -199,8 +272,11 @@ def main():
     init.add_argument("name", choices=CASES)
     init.add_argument("folder", type=Path, help="仓库外尚不存在的目录，父目录须存在")
     init.add_argument("--after", type=Path, help="前一轮的样本目录")
-    review = actions.add_parser("review", help="比对写入范围并显示本轮人工核对项")
-    review.add_argument("folder", type=Path)
+    review_parser = actions.add_parser("review", help="比对写入范围并显示本轮人工核对项")
+    review_parser.add_argument("folder", type=Path)
+    view = review_parser.add_mutually_exclusive_group()
+    view.add_argument("--diff", action="store_true", help="显示任务执行前后的文本差异")
+    view.add_argument("--baseline", type=Path, help="与同一输入的另一份执行结果对比")
     args = parser.parse_args()
     try:
         if args.action == "list":
@@ -213,13 +289,7 @@ def main():
         elif args.action == "prepare":
             print(prepare(args.name, args.folder, args.after))
         else:
-            state, changed, violations = inspect(args.folder)
-            print("变更", changed)
-            rubric(CASES[state["name"]].steps[state["step"]])
-            if violations:
-                print("超出范围", violations)
-                return 1
-            print("未发现文件或索引越界，仍需人工复核内容和实际行为。")
+            return review(args.folder, args.diff, args.baseline)
     except (
         OSError,
         ValueError,

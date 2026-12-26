@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 from textwrap import dedent
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit_docs.py"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = REPO_ROOT / "skills/workflows/doc-governance/scripts/audit_docs.py"
 
 
 class AuditTests(unittest.TestCase):
