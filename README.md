@@ -50,8 +50,10 @@ npx skills add henryzhuhr/agents --agent universal --skill mac-disk-review
 
 #### doc-governance
 
-[doc-governance](./skills/workflows/doc-governance/SKILL.md) 用于编写、审阅和整理项目文档，按读者任务验收说明是否可用，核对规格与实现，隔离 Agent 过程资料，并附带只读链接与结构审计脚本。
+[doc-governance](./skills/workflows/doc-governance/SKILL.md) 用于编写、审阅和整理项目文档，核对规格与实现。Agent 随任务主动补齐使用说明，必要时沿用项目现有文档体系新增页面。技能还提供交接检查、过程资料隔离和只读链接与结构审计。
 
 ```bash
 npx skills add henryzhuhr/agents --agent universal --skill doc-governance
 ```
+
+有关自动维护的适用范围和验证结果，参见[文档治理评估](docs/doc-governance-evaluation.md)。
