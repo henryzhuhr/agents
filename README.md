@@ -56,4 +56,4 @@ npx skills add henryzhuhr/agents --agent universal --skill mac-disk-review
 npx skills add henryzhuhr/agents --agent universal --skill doc-governance
 ```
 
-有关自动维护的适用范围和验证结果，参见[文档治理评估](docs/doc-governance-evaluation.md)。
+了解哪些知识值得保留、如何交接和处理分歧，参见[文档治理的设计取舍](docs/doc-governance-design.md)。有关自动维护的适用范围和验证结果，参见[文档治理评估](docs/doc-governance-evaluation.md)。
