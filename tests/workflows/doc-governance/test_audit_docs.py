@@ -366,6 +366,32 @@ class AuditTests(unittest.TestCase):
         self.audit('exclude: ["generated/**"]\nlinks: true', 0)
         self.assertIn("generated/binary.md", self.audit("links: true", 2))
 
+    def test_anchors_only_read_selected_documents(self):
+        self.put("generated/guide.markdown").write_bytes(b"\xff")
+        self.put(".git/notes.md").write_bytes(b"\xff")
+        (self.root / "alias").symlink_to("generated/guide.markdown")
+        self.put("README.md", "[指南](alias#start) [笔记](.git/notes.md#draft)")
+        for config, flags in (
+            ("include: [README.md]\nanchors: true", ()),
+            (None, ("--links", "--anchors", "--exclude", "generated/**")),
+        ):
+            with self.subTest(config=config):
+                notices = self.audit(config, 0, *flags)
+                self.assertEqual(notices.count("未核验"), 2, notices)
+                self.assertIn("README.md:1", notices)
+                self.assertIn("alias#start", notices)
+                self.assertIn(".git/notes.md#draft", notices)
+                self.assertNotIn("[错误]", notices)
+
+        self.put("generated/guide.markdown", "# Start")
+        self.assertNotIn("alias#start", self.audit("anchors: true", 0))
+        self.put("README.md", "[失效](alias#absent)")
+        self.assertIn("锚点不存在", self.audit("anchors: true", 1))
+        self.put("README.md", "[缺页](generated/missing.md#start)")
+        issues = self.audit("include: [README.md]\nanchors: true", 1)
+        self.assertIn("不存在", issues)
+        self.assertNotIn("未核验", issues)
+
     def test_agent_workspace_is_private_to_project_root(self):
         self.put("README.md", "正文提及 `.tmp/agents/plan.md` 不算依赖。")
         self.put(".tmp/agents/E01/T01.md").write_bytes(b"\xff")
@@ -401,6 +427,38 @@ class AuditTests(unittest.TestCase):
         ):
             self.assertIn(href, issues)
         self.assertIn("自留地", issues)
+
+    def test_private_hops_stop_before_entering_workspace(self):
+        public = self.put("public.md", "# Public")
+        private = self.put(".tmp/agents/notes.md").parent
+        (private / "back.md").symlink_to(public)
+        (self.root / "relay").symlink_to(".tmp/agents/back.md")
+        (self.root / "shortcut").symlink_to("relay")
+        (self.root / "temp").symlink_to(".tmp", target_is_directory=True)
+        paths = (
+            ".tmp/agents/back.md",
+            ".tmp/agents/../../public.md",
+            "shortcut",
+            "temp/agents/notes.md",
+            ".tmp/agents/missing.md",
+        )
+        self.put("README.md", " ".join(f"[链接]({p}#public)" for p in paths))
+        private.chmod(0)
+        self.addCleanup(private.chmod, 0o700)
+        for flag in ("--links", "--anchors"):
+            with self.subTest(flag=flag):
+                issues = self.audit(None, 1, flag)
+                for path in paths:
+                    self.assertIn(f"引用 {path!r} 指向自留地", issues)
+
+    def test_private_directory_symlink_cannot_register_public_page(self):
+        public = self.put("docs/public.md", "# Public")
+        (self.root / ".tmp").mkdir()
+        (self.root / ".tmp/agents").symlink_to(public.parent, target_is_directory=True)
+        self.put("README.md", "[跳转](.tmp/agents/public.md#public)")
+        issues = self.audit('anchors: true\nindexes: {README.md: ["docs/*.md"]}', 1)
+        self.assertIn("自留地", issues)
+        self.assertIn("docs/public.md 未登记", issues)
 
     def test_argument_errors_identify_the_problem(self):
         missing = self.audit(None, 2)
@@ -497,6 +555,22 @@ class AuditTests(unittest.TestCase):
 
         self.put("README.md", "[断链锚点](docs/absent.md#sec)")
         self.audit("anchors: true", 1)
+
+    def test_duplicate_headings_skip_taken_suffixes(self):
+        self.put(
+            "README.md",
+            """
+            [显式在先](#guide-2) [重复在先](#topic-1-1)
+
+            ## Guide
+            ## Guide-1
+            ## Guide
+            ## Topic
+            ## Topic
+            ## Topic-1
+            """,
+        )
+        self.audit("anchors: true", 0)
 
     def test_cli_quick_flags_and_mutual_exclusion(self):
         self.put("README.md", "[有效](#ok)\n\n## OK\n")

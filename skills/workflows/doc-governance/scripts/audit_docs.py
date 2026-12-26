@@ -241,9 +241,11 @@ def heading_slugs(markdown, lines):
         base = slugify_heading(inline_text(tokens[i + 1].children))
         if not base:
             continue
-        seen = counts.get(base, 0)
-        counts[base] = seen + 1
-        slugs.add(base if seen == 0 else f"{base}-{seen}")
+        slug = base
+        while slug in slugs:
+            counts[base] = counts.get(base, 0) + 1
+            slug = f"{base}-{counts[base]}"
+        slugs.add(slug)
     return slugs
 
 
@@ -267,8 +269,12 @@ def relative_links(markdown, lines, offset):
                     yield token.type, path, fragment, line
 
 
+class PrivateLinkError(Exception):
+    """链接经过项目自留地，禁止继续解析。"""
+
+
 def resolve_link(root, parent, target, entries, aliases=()):
-    """逐段解析，遇到越界或循环时停下，不探测仓库外的目标。"""
+    """逐段解析，遇到自留地、越界或循环时停下。"""
     current = root / parent
     pending = list(reversed(Path(target).parts))
     # Path.parts 会丢掉末尾的 / 和 /.，两者都要求目标是目录。
@@ -281,6 +287,11 @@ def resolve_link(root, parent, target, entries, aliases=()):
                 return None
             current = current.parent
             continue
+        # .tmp 或 agents 本身也可能是符号链接，展开前就要拦截。
+        if (part == "agents" and current == root / ".tmp") or (
+            part == ".tmp" and current == root and pending and pending[-1] == "agents"
+        ):
+            raise PrivateLinkError
         # 大小写不敏感的卷上 exists() 也会接受拼写不同的路径。
         if current not in entries:
             entries[current] = set(os.listdir(current))
@@ -329,21 +340,10 @@ def audit(project, config):
     registered = {}
     entries = {}
     slug_cache = {}
+    pending_anchors = []
     markdown = MarkdownIt("commonmark")
     errors = []
-
-    def file_slugs(rel_path):
-        key = rel_path.as_posix()
-        if key not in slug_cache:
-            try:
-                target_lines = (
-                    (root / rel_path).read_text(encoding="utf-8-sig").splitlines()
-                )
-            except UnicodeDecodeError:
-                raise ValueError(f"{key} 无法按 UTF-8 读取，请检查文档编码") from None
-            _, target_body = split_header(target_lines, False)
-            slug_cache[key] = heading_slugs(markdown, target_body)
-        return slug_cache[key]
+    notices = []
 
     for path in files:
         name = path.as_posix()
@@ -372,23 +372,32 @@ def audit(project, config):
             registered[name] = set()
         if check_links or check_anchors or name in indexes:
             body_offset = len(lines) - len(body)
-            if check_anchors and name not in slug_cache:
-                slug_cache[name] = heading_slugs(markdown, body)
+            if check_anchors:
+                slug_cache[path] = heading_slugs(markdown, body)
             for kind, href, fragment, line in relative_links(
                 markdown, body, body_offset
             ):
                 if kind == "image" and not check_links:
                     continue
                 if not href:
-                    if check_anchors and fragment and fragment not in slug_cache[name]:
+                    if check_anchors and fragment and fragment not in slug_cache[path]:
                         errors.append(
                             f"{name}:{line} 引用 '#{fragment}' 锚点不存在，请核对本页标题"
                         )
                     continue
+                validate_path = check_links or (check_anchors and bool(fragment))
+                if not validate_path and name not in indexes:
+                    continue
                 try:
                     target = resolve_link(root, path.parent, href, entries, aliases)
+                except PrivateLinkError:
+                    if validate_path:
+                        errors.append(
+                            f"{name}:{line} 引用 {href!r} 指向自留地 .tmp/agents/，正式文档不得依赖自留地"
+                        )
+                    continue
                 except (FileNotFoundError, NotADirectoryError) as error:
-                    if check_links or (check_anchors and fragment):
+                    if validate_path:
                         reason = (
                             "将文件当作目录，请核对路径和末尾斜杠"
                             if isinstance(error, NotADirectoryError)
@@ -397,15 +406,9 @@ def audit(project, config):
                         errors.append(f"{name}:{line} 引用 {href!r} {reason}")
                     continue
                 if target is None:
-                    if check_links or (check_anchors and fragment):
+                    if validate_path:
                         errors.append(
                             f"{name}:{line} 引用 {href!r} 越界或循环，请改用项目内路径"
-                        )
-                    continue
-                if target.parts[:2] == (".tmp", "agents"):
-                    if check_links:
-                        errors.append(
-                            f"{name}:{line} 引用 {href!r} 指向自留地 .tmp/agents/，正式文档不得依赖自留地"
                         )
                     continue
                 if (
@@ -414,13 +417,17 @@ def audit(project, config):
                     and fragment
                     and target.suffix.lower() in (".md", ".markdown")
                     and stat.S_ISREG((root / target).lstat().st_mode)
-                    and fragment not in file_slugs(target)
                 ):
-                    errors.append(
-                        f"{name}:{line} 引用 '{href}#{fragment}' 锚点不存在，请核对目标文档标题"
-                    )
+                    reference = f"{name}:{line} 引用 '{href}#{fragment}'"
+                    pending_anchors.append((target, fragment, reference))
                 if name in indexes and kind == "link_open":
                     registered[name].add(target.as_posix())
+    # 只使用本次扫描提取的标题，避免沿链接额外打开目标文档。
+    for target, fragment, reference in pending_anchors:
+        if target not in slug_cache:
+            notices.append(f"{reference} 路径有效，目标文档不在扫描范围，未核验锚点")
+        elif fragment not in slug_cache[target]:
+            errors.append(f"{reference} 锚点不存在，请核对目标文档标题")
     for index, patterns in indexes.items():
         if index not in registered:
             errors.append(f"{index} 索引不存在或未纳入检查，请核对索引路径和检查范围")
@@ -432,7 +439,7 @@ def audit(project, config):
                 and path.as_posix() not in registered[index]
             ):
                 errors.append(f"{path.as_posix()} 未登记，请在 {index} 添加相对链接")
-    return len(files), errors
+    return len(files), errors, notices
 
 
 class Parser(argparse.ArgumentParser):
@@ -465,7 +472,7 @@ def main():
     parser.add_argument(
         "--anchors",
         action="store_true",
-        help="无需配置文件，检查 Markdown 标题锚点",
+        help="无需配置文件，检查扫描范围内的 Markdown 标题锚点",
     )
     parser.add_argument(
         "--exclude",
@@ -501,12 +508,14 @@ def main():
                 2,
                 "[错误] 请用 --config 指定配置路径，或用 --links / --anchors 快速检查，请使用 --help 查看用法。\n",
             )
-        count, errors = audit(args.root, config)
+        count, errors, notices = audit(args.root, config)
     except (OSError, TypeError, ValueError, RecursionError) as error:
         print(
             f"[错误] {error}。请检查路径、权限、UTF-8 编码和审计规则。", file=sys.stderr
         )
         return 2
+    for notice in notices:
+        print(f"[提示] {notice}", file=sys.stderr)
     for issue in errors:
         print(f"[错误] {issue}", file=sys.stderr)
     print(f"已检查 {count} 篇文档，发现 {len(errors)} 个问题。")
