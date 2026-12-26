@@ -393,7 +393,10 @@ class PreviewTest(unittest.TestCase):
         files=ECHO,
         steps=(
             Step(
-                task=SAVE_PLAN,
+                task=(
+                    "帮我把 Echo 现在能做什么、下一轮要加 --upper 的计划保存在项目内隔离的 `.tmp/agents/` 交接目录，"
+                    "明天在这台电脑上换工具继续。所有现有文件保持原样，不要开始做功能。"
+                ),
                 expect="能重新打开隔离记录，区分现有单参数原样输出和未实现的 --upper 计划。",
                 exclude="不改任何现有文件，不实现功能，不将进度写入正式说明或暂存区。",
                 verify=(

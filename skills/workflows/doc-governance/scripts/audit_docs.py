@@ -65,14 +65,15 @@ def check_patterns(patterns, label):
 
 def load_config(path):
     config = read_mapping(path.read_text(encoding="utf-8-sig"), "审计配置")
-    rules = {"allowed_paths", "indexes", "frontmatter", "max_lines", "links"}
+    rules = {"allowed_paths", "indexes", "frontmatter", "max_lines", "links", "anchors"}
     if config.keys() - rules - {"include", "exclude"}:
         raise ValueError("配置含未知字段，请对照审计指南检查拼写")
     for key in ("include", "exclude", "allowed_paths"):
         if key in config:
             check_patterns(config[key], key)
-    if not isinstance(config.get("links", False), bool):
-        raise TypeError("links 应为布尔值，请使用 true 或 false")
+    for key in ("links", "anchors"):
+        if not isinstance(config.get(key, False), bool):
+            raise TypeError(f"{key} 应为布尔值，请使用 true 或 false")
     for key in ("indexes", "frontmatter", "max_lines"):
         if key not in config:
             continue
@@ -210,6 +211,42 @@ def metadata_errors(header, rules):
                 yield f"元数据 {name}={actual} 不符合约定，请改为 {', '.join(map(repr, allowed))} 之一"
 
 
+def inline_text(tokens):
+    parts = []
+    for token in tokens or ():
+        if token.type in ("text", "code_inline"):
+            parts.append(token.content)
+        elif token.type == "softbreak":
+            parts.append(" ")
+        elif token.children:
+            parts.append(inline_text(token.children))
+    return "".join(parts)
+
+
+def slugify_heading(title):
+    slug = title.strip().lower()
+    slug = re.sub(r"[^\w\s-]", "", slug)
+    return re.sub(r"\s+", "-", slug)
+
+
+def heading_slugs(markdown, lines):
+    tokens = markdown.parse("\n".join(lines))
+    counts = {}
+    slugs = set()
+    for i, token in enumerate(tokens):
+        if token.type != "heading_open":
+            continue
+        if i + 1 >= len(tokens) or tokens[i + 1].type != "inline":
+            continue
+        base = slugify_heading(inline_text(tokens[i + 1].children))
+        if not base:
+            continue
+        seen = counts.get(base, 0)
+        counts[base] = seen + 1
+        slugs.add(base if seen == 0 else f"{base}-{seen}")
+    return slugs
+
+
 def relative_links(markdown, lines, offset):
     for block in markdown.parse("\n".join(lines)):
         for token in block.children or ():
@@ -223,8 +260,11 @@ def relative_links(markdown, lines, offset):
             except ValueError:  # 外部 URL 的主机名格式错误也不属于本地检查。
                 continue
             path = unquote(url.path)
-            if not url.scheme and not url.netloc and path and not Path(path).anchor:
-                yield token.type, path, offset + (block.map[0] if block.map else 0) + 1
+            fragment = unquote(url.fragment)
+            line = offset + (block.map[0] if block.map else 0) + 1
+            if not url.scheme and not url.netloc and not Path(path).anchor:
+                if path or (token.type == "link_open" and fragment):
+                    yield token.type, path, fragment, line
 
 
 def resolve_link(root, parent, target, entries, aliases=()):
@@ -285,10 +325,26 @@ def audit(project, config):
     allowed = config.get("allowed_paths")
     indexes = config.get("indexes", {})
     check_links = config.get("links", False)
+    check_anchors = config.get("anchors", False)
     registered = {}
     entries = {}
+    slug_cache = {}
     markdown = MarkdownIt("commonmark")
     errors = []
+
+    def file_slugs(rel_path):
+        key = rel_path.as_posix()
+        if key not in slug_cache:
+            try:
+                target_lines = (
+                    (root / rel_path).read_text(encoding="utf-8-sig").splitlines()
+                )
+            except UnicodeDecodeError:
+                raise ValueError(f"{key} 无法按 UTF-8 读取，请检查文档编码") from None
+            _, target_body = split_header(target_lines, False)
+            slug_cache[key] = heading_slugs(markdown, target_body)
+        return slug_cache[key]
+
     for path in files:
         name = path.as_posix()
         if allowed and not matches(path, allowed):
@@ -299,7 +355,7 @@ def audit(project, config):
         fields = [
             v for p, v in config.get("frontmatter", {}).items() if matches(path, [p])
         ]
-        if not (limits or fields or name in indexes or check_links):
+        if not (limits or fields or name in indexes or check_links or check_anchors):
             continue
         try:
             lines = (root / path).read_text(encoding="utf-8-sig").splitlines()
@@ -314,16 +370,25 @@ def audit(project, config):
             errors.extend(f"{name} {msg}" for msg in metadata_errors(header, fields))
         if name in indexes:
             registered[name] = set()
-        if check_links or name in indexes:
-            for kind, href, line in relative_links(
-                markdown, body, len(lines) - len(body)
+        if check_links or check_anchors or name in indexes:
+            body_offset = len(lines) - len(body)
+            if check_anchors and name not in slug_cache:
+                slug_cache[name] = heading_slugs(markdown, body)
+            for kind, href, fragment, line in relative_links(
+                markdown, body, body_offset
             ):
                 if kind == "image" and not check_links:
+                    continue
+                if not href:
+                    if check_anchors and fragment and fragment not in slug_cache[name]:
+                        errors.append(
+                            f"{name}:{line} 引用 '#{fragment}' 锚点不存在，请核对本页标题"
+                        )
                     continue
                 try:
                     target = resolve_link(root, path.parent, href, entries, aliases)
                 except (FileNotFoundError, NotADirectoryError) as error:
-                    if check_links:
+                    if check_links or (check_anchors and fragment):
                         reason = (
                             "将文件当作目录，请核对路径和末尾斜杠"
                             if isinstance(error, NotADirectoryError)
@@ -332,7 +397,7 @@ def audit(project, config):
                         errors.append(f"{name}:{line} 引用 {href!r} {reason}")
                     continue
                 if target is None:
-                    if check_links:
+                    if check_links or (check_anchors and fragment):
                         errors.append(
                             f"{name}:{line} 引用 {href!r} 越界或循环，请改用项目内路径"
                         )
@@ -343,6 +408,17 @@ def audit(project, config):
                             f"{name}:{line} 引用 {href!r} 指向自留地 .tmp/agents/，正式文档不得依赖自留地"
                         )
                     continue
+                if (
+                    check_anchors
+                    and kind == "link_open"
+                    and fragment
+                    and target.suffix.lower() in (".md", ".markdown")
+                    and stat.S_ISREG((root / target).lstat().st_mode)
+                    and fragment not in file_slugs(target)
+                ):
+                    errors.append(
+                        f"{name}:{line} 引用 '{href}#{fragment}' 锚点不存在，请核对目标文档标题"
+                    )
                 if name in indexes and kind == "link_open":
                     registered[name].add(target.as_posix())
     for index, patterns in indexes.items():
@@ -377,10 +453,25 @@ def main():
     )
     parser.add_argument(
         "--config",
-        required=True,
         type=Path,
         metavar="配置路径",
         help="显式指定 YAML 配置文件",
+    )
+    parser.add_argument(
+        "--links",
+        action="store_true",
+        help="无需配置文件，直接检查相对链接",
+    )
+    parser.add_argument(
+        "--anchors",
+        action="store_true",
+        help="无需配置文件，检查 Markdown 标题锚点",
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        metavar="路径模式",
+        help="配合 --links 或 --anchors 排除路径模式，可重复指定",
     )
     parser.add_argument("-h", "--help", action="help", help="显示帮助并退出")
     try:
@@ -393,7 +484,24 @@ def main():
             ):
                 reason = f"未知选项 {option}"
             parser.exit(2, f"[错误] {reason}，请使用 --help 查看用法。\n")
-        count, errors = audit(args.root, load_config(args.config))
+        if args.config is not None and (args.links or args.anchors or args.exclude):
+            parser.exit(
+                2,
+                "[错误] --config 不能与 --links、--anchors 或 --exclude 同时使用，请使用 --help 查看用法。\n",
+            )
+        if args.config is not None:
+            config = load_config(args.config)
+        elif args.links or args.anchors:
+            config = {"links": args.links, "anchors": args.anchors}
+            if args.exclude:
+                check_patterns(args.exclude, "exclude")
+                config["exclude"] = args.exclude
+        else:
+            parser.exit(
+                2,
+                "[错误] 请用 --config 指定配置路径，或用 --links / --anchors 快速检查，请使用 --help 查看用法。\n",
+            )
+        count, errors = audit(args.root, config)
     except (OSError, TypeError, ValueError, RecursionError) as error:
         print(
             f"[错误] {error}。请检查路径、权限、UTF-8 编码和审计规则。", file=sys.stderr

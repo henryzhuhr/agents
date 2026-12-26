@@ -463,6 +463,47 @@ class AuditTests(unittest.TestCase):
         self.audit("invalid: true", 2)
         self.assertEqual(before, snapshot())
 
+    def test_anchors_validation_and_slug_rules(self):
+        self.put(
+            "README.md",
+            """
+            [同页英文](#quick-start)
+            [同页中文](#使用-说明-1)
+            [重复标题](#repeat-1)
+            [跨页](docs/guide.md#%E4%B8%AD%E6%96%87%E6%A0%87%E9%A2%98)
+            [源码](app/main.py#L2)
+
+            ## Quick Start
+
+            ## 使用 说明 1
+
+            ## Repeat
+
+            ## Repeat
+
+            ```md
+            # Not A Heading
+            ```
+            """,
+        )
+        self.put("docs/guide.md", "# 中文标题\n")
+        self.put("app/main.py", "print('ok')\n")
+        self.audit("anchors: true", 0)
+
+        self.put("README.md", "[失效同页](#missing) [失效跨页](docs/guide.md#absent)")
+        issues = self.audit("anchors: true", 1)
+        self.assertIn("'#missing'", issues)
+        self.assertIn("'docs/guide.md#absent'", issues)
+
+        self.put("README.md", "[断链锚点](docs/absent.md#sec)")
+        self.audit("anchors: true", 1)
+
+    def test_cli_quick_flags_and_mutual_exclusion(self):
+        self.put("README.md", "[有效](#ok)\n\n## OK\n")
+        self.put("ignored/bad.md", "[缺失](missing.md)")
+        self.audit(None, 0, "--links", "--anchors", "--exclude", "ignored/**")
+        self.audit("links: true", 2, "--links")
+
 
 if __name__ == "__main__":
     unittest.main()
