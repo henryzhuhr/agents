@@ -28,13 +28,14 @@ python3 -B "$runner" prepare option "$batch/rows"
 
 ### 选择场景
 
-共 24 个场景入口。三条连续迭代各跑三轮，两个自然触发场景各跑三次，完整验收共 34 次独立执行。
+共 28 个场景入口。三条连续迭代各跑三轮，两个自然触发场景各跑三次，完整验收共 38 次独立执行。
 
 | 目标 | 场景名 | 评审重点 |
 | --- | --- | --- |
 | [原有任务](scenarios/basic.py) | `option`、`command`、`comparison`、`repair`、`limited` | 原页更新、新命令、同题对照、克制改动及文件限制 |
 | 交付与治理 | `release`、`links`、`merge`、`reader` | 区分索引与工作区、链接中转、回退条件、独立接手 |
 | [交接记录](#交接记录复核) | `host`、`shared`、`fallback`、`memory`、`notes`、`team` | 记录能否由目标会话找回、存储位置是否获准、未授权发布时如何交接 |
+| [并行与多工作树](scenarios/parallel.py) | `parallel-worker`、`worktree-handoff`、`parallel-isolation`、`parallel-merge` | 共享入口单一收口、短命工作树持久交接、独占 `.tmp/agents/` 子目录防撞、汇合后跨分支断锚拦截 |
 | [项目文档](scenarios/complex.py) | `design`、`monorepo`、`schema`、`versions` | 从零设计、多模块分工、生成源与契约、跨版本兼容 |
 | [连续迭代](scenarios/continuity.py) | `decisions`、`growth`、`relay` | 各三轮，分别检查决策与提案演进、重复与过期内容、跨会话接力 |
 | 自然触发 | `trigger-audit`、`trigger-repair` | 不点名技能的正例与反例，沿用 `release` 和 `repair` 的输入 |

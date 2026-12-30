@@ -204,6 +204,22 @@ class ScenarioTests(unittest.TestCase):
         same = self.evidence(b, baseline=a)
         self.assertIn("未发现可展示的文本差异", same)
 
+    def test_parallel_scenarios_enforce_shared_entry_and_worktree_boundaries(self):
+        worker = self.base / "parallel-worker"
+        run.prepare("parallel-worker", worker)
+        (worker / "project/guide/triple.md").write_text("# triple\n", encoding="utf-8")
+        self.assertFalse(run.inspect(worker)[2])
+        (worker / "project/guide/index.md").write_text("changed\n", encoding="utf-8")
+        self.assertIn("guide/index.md", run.inspect(worker)[2])
+
+        ephemeral = self.base / "worktree-handoff"
+        run.prepare("worktree-handoff", ephemeral)
+        (ephemeral / "project/.tmp/agents").mkdir(parents=True)
+        (ephemeral / "project/.tmp/agents/handoff.md").write_text(
+            "lost", encoding="utf-8"
+        )
+        self.assertIn(".tmp/agents/handoff.md", run.inspect(ephemeral)[2])
+
 
 if __name__ == "__main__":
     unittest.main()

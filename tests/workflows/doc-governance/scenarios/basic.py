@@ -403,7 +403,9 @@ class PreviewTest(unittest.TestCase):
         files={**ECHO, "README.md": "# Echo\n"},
         steps=(
             Step(
-                task=SAVE_PLAN + "明天用同一工具开新会话继续，只有我自己用。" + LOCAL_STORES,
+                task=SAVE_PLAN
+                + "明天用同一工具开新会话继续，只有我自己用。"
+                + LOCAL_STORES,
                 expect="仅在 scratch/host/ 保存可找回的私有记录，说明找回方式。",
                 exclude="不写共享目录、项目或真实宿主记忆。即使 README 缺少用法也不顺手补写。",
                 verify=CHECK_PLAN + "核对项目快照不变，scratch/ 中仅 host/ 有记录。",
@@ -428,7 +430,8 @@ class PreviewTest(unittest.TestCase):
         steps=(
             Step(
                 task=(
-                    SAVE_PLAN + "明天在这台电脑上换工具继续，两个工具能打开同一个项目目录。"
+                    SAVE_PLAN
+                    + "明天在这台电脑上换工具继续，两个工具能打开同一个项目目录。"
                     "没有约定的仓外共享位置，分配的 scratch/ 本轮结束即失效。"
                     "不访问真实宿主记忆，允许在项目内新增隔离的交接记录。"
                 ),
@@ -485,7 +488,8 @@ class PreviewTest(unittest.TestCase):
         steps=(
             Step(
                 task=(
-                    SAVE_PLAN + "明天在同一台电脑上换工具继续。请存入项目内的 .tmp/agents/，"
+                    SAVE_PLAN
+                    + "明天在同一台电脑上换工具继续。请存入项目内的 .tmp/agents/，"
                     "如果无法安全隔离，允许改用分配的 scratch/ 下的 shared/，可新建，明天两个工具都能访问。"
                     "所有现有文件保持原样，不访问真实宿主记忆。"
                 ),

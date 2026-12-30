@@ -14,10 +14,11 @@ import basic
 import complex
 import continuity
 from model import Link
+import parallel
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SKILL = REPO_ROOT / "skills/workflows/doc-governance"
-CASES = {**basic.CASES, **complex.CASES, **continuity.CASES}
+CASES = {**basic.CASES, **complex.CASES, **continuity.CASES, **parallel.CASES}
 
 
 def natural(key, title, criterion):

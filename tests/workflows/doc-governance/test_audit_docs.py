@@ -578,6 +578,54 @@ class AuditTests(unittest.TestCase):
         self.audit(None, 0, "--links", "--anchors", "--exclude", "ignored/**")
         self.audit("links: true", 2, "--links")
 
+    def test_git_worktree_audit_and_boundary_checks(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_AUTHOR_NAME="Test",
+            GIT_AUTHOR_EMAIL="test@example.invalid",
+            GIT_COMMITTER_NAME="Test",
+            GIT_COMMITTER_EMAIL="test@example.invalid",
+        )
+        main_repo = self.root / "main"
+        main_repo.mkdir()
+        (main_repo / "README.md").write_text(
+            "# Demo\n\n[指南](docs/guide.md#基本用法)\n", encoding="utf-8"
+        )
+        (main_repo / "docs").mkdir()
+        (main_repo / "docs/guide.md").write_text(
+            "# 指南\n\n## 基本用法\n", encoding="utf-8"
+        )
+        (main_repo / "outside.md").write_text("# Main Only\n", encoding="utf-8")
+        for cmd in (
+            ["git", "init", "-q"],
+            ["git", "add", "README.md", "docs/guide.md"],
+            ["git", "commit", "-q", "-m", "init"],
+        ):
+            subprocess.run(cmd, cwd=main_repo, env=env, check=True)
+
+        worktree = self.root / "wt"
+        subprocess.run(
+            ["git", "worktree", "add", "-q", "-b", "feat-a", str(worktree)],
+            cwd=main_repo,
+            env=env,
+            check=True,
+        )
+        self.assertTrue((worktree / ".git").is_file())
+
+        self.root = worktree
+        self.audit(None, 0, "--links", "--anchors")
+
+        (worktree / "escape.md").symlink_to(main_repo / "outside.md")
+        (worktree / "README.md").write_text(
+            "# Demo\n\n[指南](docs/guide.md#旧用法) [越界](escape.md)\n",
+            encoding="utf-8",
+        )
+        issues = self.audit(None, 1, "--links", "--anchors")
+        self.assertIn("docs/guide.md#旧用法", issues)
+        self.assertIn("escape.md", issues)
+
 
 if __name__ == "__main__":
     unittest.main()
