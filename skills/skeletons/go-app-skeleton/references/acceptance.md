@@ -25,5 +25,3 @@ sh "$CHECK" ./cmd/order "$(go list -m)/app/auth"
 按实际客户端的包前缀排除依赖。例如仅保留 Gin 时检查 `google.golang.org/grpc` 和 `go.mongodb.org/mongo-driver/v2/mongo`。Gin 的绑定器可能用到 Protobuf 或 BSON，不能据此判断项目引入了 gRPC 或 MongoDB 客户端。
 
 脚本分别报告构建和入口测试。没有测试或全部跳过时显示 `SKIP tests`，保留成功的构建结果。依赖越界、构建失败或测试失败时退出码非零。测试数量包括子测试。构建通过只证明当前平台和构建标签下的依赖可用。没有实际运行的场景单独标明。
-
-修改脚本后运行 `sh scripts/check-entry_test.sh`（在 Skill 根目录），覆盖无测试、全跳过、成功、失败和禁用依赖。

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Simulated mount table and isolated local fixtures. No real user scans.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-source scripts/audit.sh
+repo_root=$(cd "$(dirname "$0")/../../.." && pwd)
+source "$repo_root/skills/macos/mac-disk-review/scripts/audit.sh"
 base=$(mktemp -d /private/tmp/mac-review-test.XXXXXXXX)
 export HOME="$base/Test Home"
 mkdir "$HOME" "$HOME/模型 data"

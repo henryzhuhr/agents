@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run with sh. All samples are temporary and use only the Go standard library.
 set -eu
-check=$(cd "$(dirname "$0")" && pwd)/check-entry.sh
+check=$(cd "$(dirname "$0")/../../.." && pwd)/skills/skeletons/go-app-skeleton/scripts/check-entry.sh
 dir=$(mktemp -d)
 trap 'rm -f "$dir/go.mod" "$dir/main.go" "$dir/main_test.go"; rmdir "$dir"' EXIT
 cd "$dir"
