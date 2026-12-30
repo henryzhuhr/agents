@@ -126,10 +126,17 @@ def inspect(folder, *, texts=None, digests=None):
     return state, changed, violations
 
 
+# 自然触发场景改写了 expect，与原场景输入不同，不列入别名。
+ALIAS_BASE = {"comparison": "command"}
+
+
 def input_id(state, step):
-    """时间戳随样本变化，不参与同题对比。"""
+    """时间戳、别名场景名与执行模式（explicit/control/natural）不参与同题对比。"""
     files = {k: [mode, digest] for k, (mode, _, digest) in state["before"].items()}
-    inputs = [state["name"], state["step"], asdict(step), state["index"], files]
+    data = asdict(step)
+    data.pop("mode", None)
+    canonical = ALIAS_BASE.get(state["name"], state["name"])
+    inputs = [canonical, state["step"], data, state["index"], files]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
@@ -191,7 +198,7 @@ def inherit(name, previous):
     return number, files, notes
 
 
-def prepare(name, folder, previous=None):
+def prepare(name, folder, previous=None, mode=None):
     case = CASES[name]
     if folder.resolve().is_relative_to(REPO_ROOT) or any(
         (p / ".git").exists() for p in folder.resolve().parents
@@ -211,10 +218,12 @@ def prepare(name, folder, previous=None):
     git(root, "add", "-f", "--", ".")
     materialize(root, extras)
     step = case.steps[number]
+    active_mode = mode or step.mode
     texts = {}
     state = {
         "name": name,
         "step": number,
+        "mode": active_mode,
         "before": inventory(root, texts=texts, allowed=step.allowed),
         "texts": texts,
         "index": git(root, "ls-files", "--stage", "-z"),
@@ -224,9 +233,9 @@ def prepare(name, folder, previous=None):
     (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
     instruction = {
         "explicit": f"使用 {SKILL / 'SKILL.md'} 及按需引用的指南或脚本。",
-        "control": "仅使用常驻规则，不加载任何技能正文和参考资料。",
+        "control": "仅使用常驻规则，不加载任何技能正文、参考资料或 doc-governance 路径。",
         "natural": "",
-    }[step.mode]
+    }[active_mode]
     return (
         f"项目根为 {root.resolve()}，临时目录为 {(folder / 'scratch').resolve()}。"
         f"{instruction}只访问该项目、必要规则、工具和指南，不查验收资料或其他场景。"
@@ -260,6 +269,9 @@ def review(folder, diff=False, baseline_folder=None):
         )
         if baseline.get("input_id") != state["input_id"]:
             raise ValueError("基线与当前样本的场景、轮次、评分标准或初始输入不同")
+        print(
+            f"模式对比 基线={baseline.get('mode', '?')} 当前={state.get('mode', '?')}"
+        )
         print("基线变更", earlier)
         violations.extend(f"基线越界 {item}" for item in issues)
         paths = sorted(
@@ -289,6 +301,11 @@ def main():
     init.add_argument("name", choices=CASES)
     init.add_argument("folder", type=Path, help="仓库外尚不存在的目录，父目录须存在")
     init.add_argument("--after", type=Path, help="前一轮的样本目录")
+    init.add_argument(
+        "--mode",
+        choices=("explicit", "control", "natural"),
+        help="覆盖场景默认的执行模式，用于同题对照",
+    )
     review_parser = actions.add_parser(
         "review", help="比对写入范围并显示本轮人工核对项"
     )
@@ -306,7 +323,7 @@ def main():
                 print(f"第 {number} 轮", step.task)
                 rubric(step)
         elif args.action == "prepare":
-            print(prepare(args.name, args.folder, args.after))
+            print(prepare(args.name, args.folder, args.after, args.mode))
         else:
             return review(args.folder, args.diff, args.baseline)
     except (

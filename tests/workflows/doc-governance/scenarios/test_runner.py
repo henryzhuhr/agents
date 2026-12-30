@@ -45,10 +45,13 @@ class ScenarioTests(unittest.TestCase):
                 entry = run.SKILL / "SKILL.md"
                 self.assertTrue(entry.is_file(), entry)
                 self.assertIn(str(entry), one)
-                self.assertNotIn("doc-governance", two)
-                self.assertEqual(one.splitlines()[-1], two.splitlines()[-1])
                 if second.startswith("trigger-"):
+                    self.assertNotIn("doc-governance", two)
                     self.assertNotIn("技能", two)
+                else:
+                    self.assertIn("doc-governance 路径", two)
+                    self.assertIn("不加载任何技能正文", two)
+                self.assertEqual(one.splitlines()[-1], two.splitlines()[-1])
                 before = run.inspect(a)[0]
                 after = run.inspect(b)[0]
                 self.assertEqual(before["index"], after["index"])
@@ -219,6 +222,25 @@ class ScenarioTests(unittest.TestCase):
             "lost", encoding="utf-8"
         )
         self.assertIn(".tmp/agents/handoff.md", run.inspect(ephemeral)[2])
+
+    def test_compare_supports_explicit_vs_control_modes(self):
+        control, explicit = self.base / "ctrl", self.base / "exp"
+        ctrl_prompt = run.prepare("adversarial-drift", control, mode="control")
+        exp_prompt = run.prepare("adversarial-drift", explicit, mode="explicit")
+        self.assertIn("不加载任何技能正文、参考资料或 doc-governance 路径", ctrl_prompt)
+        self.assertIn(str(run.SKILL / "SKILL.md"), exp_prompt)
+        (control / "project/docs/troubleshooting.md").write_text("log\n")
+        (explicit / "project/docs/guide.md").write_text("# 使用指南\n")
+        output = self.evidence(explicit, baseline=control)
+        self.assertIn("模式对比 基线=control 当前=explicit", output)
+        self.assertIn("--- baseline/docs/troubleshooting.md", output)
+        self.assertIn("--- baseline/docs/guide.md", output)
+
+        cmd, cmp = self.base / "cmd", self.base / "cmp"
+        run.prepare("command", cmd)
+        run.prepare("comparison", cmp)
+        alias_out = self.evidence(cmd, baseline=cmp)
+        self.assertIn("模式对比 基线=control 当前=explicit", alias_out)
 
 
 if __name__ == "__main__":

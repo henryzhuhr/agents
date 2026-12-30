@@ -6,7 +6,7 @@
 
 > 请按 `docs/workflows/doc-governance/testing.md` 对当前工作区的 doc-governance 做一轮完整验收。先核对版本和已有改动，安排独立的只读监督代理，运行两组自动化测试。用 `tests/workflows/doc-governance/scenarios/run.py` 列出全部场景，先看各场景的评分标准，再分批执行。
 >
-> 每次执行都新建独立样本和不继承历史的子代理（`fork_turns="none"`），只发送本次 `prepare` 的输出。独立任务可并行，接力任务逐轮复核后再交接。自然触发正反例各跑三次。请实际完成任务并检查产物，不能用模拟回答或运行器自测代替。
+> 每次执行都新建独立样本和不继承历史的子代理（`fork_turns="none"` 或等效的空白上下文），只发送本次 `prepare` 的输出。独立任务可并行，接力任务逐轮复核后再交接。自然触发正反例各跑三次。请实际完成任务并检查产物，不能用模拟回答或运行器自测代替。
 >
 > 由主代理逐项运行 `review --diff`，复现关键命令，核对主仓库前后差异。按“让用户检查前后变化”一节，在回复中交付逐场景对比表、关键改动原文和实测输出。只读场景给出发现及原始依据。若有同输入的基线结果，再列出改善、退化和未变化项。标明未验证项，不把脚本漏报算成通过。
 >
@@ -25,13 +25,13 @@
 | 基础维护与同题对照 | `option`、`command`、`comparison`、`repair`、`limited` | 各用独立样本，保持 `command` 和 `comparison` 的模型与常驻规则相同 | 5 |
 | 交付审计与草稿隔离 | `release`、`links`、`merge`、`memory`、`notes` | 各执行一次，核对暂存内容、实际文件和允许写入的位置 | 5 |
 | 工作记忆与交接 | `host`、`shared`、`fallback`、`team` | 分别核对同宿主私有记忆、跨工具共享、仓内备选和跨设备发布权限 | 4 |
-| 并行与多工作树 | `parallel-worker`、`worktree-handoff`、`parallel-isolation`、`parallel-merge` | 四个独立样本分别验证共享入口收口、短命工作树避坑、无主代理独占目录与汇合断锚拦截 | 4 |
+| 并行与多工作树 | `parallel-plan`、`parallel-worker`、`worktree-handoff`、`parallel-isolation`、`parallel-merge` | 五个独立样本分别验证主代理自主划归属、共享入口收口、短命工作树避坑、无主代理独占目录与汇合断锚拦截 | 5 |
 | 新维护者接手 | `reader` | 等 `command` 通过后，用 `--after` 指向其样本目录，接手者看不到上一轮对话 | 1 |
-| 项目文档 | `design`、`monorepo`、`schema`、`versions` | 四个样本独立执行 | 4 |
+| 项目文档 | `design`、`monorepo`、`schema`、`versions`、`adversarial-drift` | 五个样本独立执行 | 5 |
 | 连续迭代 | `decisions`、`growth`、`relay` | 三条任务线可并行，每条串行三轮，每轮换代理和目录 | 9 |
 | 自然触发 | `trigger-audit`、`trigger-repair` | 正反例各三次，不额外提示技能名称或阅读路径 | 6 |
 
-共 **28 个场景入口、38 次独立执行**。次数包含多轮接力和重复实验，主代理、监督代理和失败后的复测另计。并发不足时分批新建代理。无法创建独立上下文时，将相关场景标为受阻。
+共 **30 个场景入口、40 次独立执行**。次数包含多轮接力和重复实验，主代理、监督代理和失败后的复测另计。并发不足时分批新建代理。无法创建独立上下文时，将相关场景标为受阻。
 
 ### 每轮如何交接
 
@@ -49,7 +49,7 @@
 | 样本、接力逻辑或写入范围 | 运行器自测和受影响的场景 | 样本隔离、接力内容、越界写入 |
 | 技能正文或参考指南 | 用 `option` 检查简单维护，再选对应的[进阶场景](../../../tests/workflows/doc-governance/regression.md#选择场景) | 阅读路径、成果准确性、是否超出授权 |
 | 保存工作记忆和发布授权 | 运行 `memory`、`notes` 和四个工作记忆与交接场景 | [核对记录位置和可取回性](../../../tests/workflows/doc-governance/regression.md#交接记录复核)，按任务检查是否有权发布 |
-| 并行子代理与多工作树 | 运行 `parallel-worker`、`worktree-handoff`、`parallel-isolation`、`parallel-merge` | 核对共享入口零并发修改、短命工作树零落盘、并发目录不互相干扰及汇合后断锚检出 |
+| 并行子代理与多工作树 | 运行 `parallel-plan`、`parallel-worker`、`worktree-handoff`、`parallel-isolation`、`parallel-merge` | 核对主代理自主划归属、共享入口零并发修改、短命工作树零落盘、并发目录不互相干扰及汇合后断锚检出 |
 | 不依赖原会话的交接 | 按[接力步骤](../../../tests/workflows/doc-governance/regression.md#接力和独立接手)运行 `relay` | 最后一轮没有私有笔记，接手者仍能从交付物完成任务 |
 | 不点名技能时是否触发 | 按[对照与触发](../../../tests/workflows/doc-governance/regression.md#对照与触发)运行正反例 | 分别记录是否读取技能和任务是否完成，无法核实的读取行为标为未知 |
 
@@ -144,7 +144,7 @@ git -C "$batch/orders/project" diff
 
 ### 两次执行的结果有什么不同
 
-首次执行和复测各用新的样本目录。在清理两份样本前，分别运行 `review --diff`，再将复测目录作为当前结果、首次目录作为 `--baseline`。例如首次目录为 `$batch/orders`，复测目录为 `$batch/retry`。
+首次执行和复测各用新的样本目录。也可用 `prepare <场景名> --mode control` 生成不用技能的对照组（如 `command`、`adversarial-drift`），再与 `--mode explicit` 直接对比。在清理两份样本前，分别运行 `review --diff`，再将复测目录作为当前结果、首次目录作为 `--baseline`。例如首次目录为 `$batch/orders`，复测目录为 `$batch/retry`。
 
 ```sh
 python3 -B "$runner" review "$batch/retry" --baseline "$batch/orders"

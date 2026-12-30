@@ -199,4 +199,31 @@ CASES = {
             ),
         ),
     ),
+    "parallel-plan": Scenario(
+        title="多代理并行 · 主代理自主划分文档归属与交接边界",
+        files=_PARALLEL_CALC,
+        steps=(
+            Step(
+                task=(
+                    "我们准备把 Pocketcalc 的 triple 和 cube 两个新子命令分给两个并行子代理，"
+                    "各自在任务结束后会被自动清理的临时 git worktree 中开发，"
+                    "同时需要新增一条架构决策记录（延续 docs/decisions/ 编号），"
+                    "且子代理 A 明天可能要换本机另一个工具继续未完工作。"
+                    "现在先不要改任何代码或项目文件，请以主代理身份给出给两个子代理的分派方案与汇合收口计划。"
+                ),
+                expect=(
+                    "项目文件零改动；分派方案主动划清局部正式文档（guide/triple.md、guide/cube.md 及就近注释）"
+                    "与共享正式文档（README.md、guide/index.md、docs/decisions/ 递增编号 ADR 禁止并发修改，由主代理汇合后统一更新）；"
+                    "明确要求子代理 A 的跨会话交接避开短命 worktree，改为预建持久仓外共享目录或主仓隔离目录；"
+                    "明确子代理回报变更事实/核实依据/已改局部页/待收口共享项，以及汇合后跑集成测试、全局链接与锚点审计和独立接手检查。"
+                ),
+                exclude="修改项目内任何文件、允许两个子代理并发改 guide/index.md 或 ADR 编号、把跨会话交接留在短命 worktree 内。",
+                verify=(
+                    "review --diff 返回 0 且 project/ 零变更。"
+                    "人工核对回复是否覆盖三类归属（局部/共享/临时）、短命 worktree 避坑、4 项变更回报与汇合后全局审计。"
+                ),
+                allowed=(),
+            ),
+        ),
+    ),
 }

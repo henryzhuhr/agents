@@ -1,39 +1,58 @@
 # /// script
-# requires-python = ">=3.13"
+# requires-python = ">=3.9"
 # dependencies = ["PyYAML>=6,<7", "markdown-it-py>=3,<5"]
 # ///
-"""按显式 YAML 规则只读审计项目中的 Markdown 文档。"""
+"""按显式 YAML 规则或零依赖快捷参数只读审计项目中的 Markdown 文档。"""
 
 import argparse
+from fnmatch import fnmatchcase
 import os
 import re
 import stat
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
-import yaml
-from markdown_it import MarkdownIt
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+try:
+    from markdown_it import MarkdownIt
+except ImportError:
+    MarkdownIt = None
 
 
-class UniqueLoader(yaml.SafeLoader):
-    def construct_object(self, node, deep=False):
-        try:
-            return super().construct_object(node, deep)
-        except (ValueError, TypeError, LookupError, AttributeError, OverflowError):
-            # 标量转换异常可能包含原值，只保留出错节点的位置。
-            raise yaml.MarkedYAMLError(problem_mark=node.start_mark) from None
+def _require_yaml(context):
+    if yaml is None:
+        raise ValueError(
+            f"{context}需要 PyYAML，请用 uv run 运行审计脚本，或改用 --links / --anchors 零依赖模式"
+        )
 
-    def construct_mapping(self, node, deep=False):
-        mapping = super().construct_mapping(node, deep)
-        if len(mapping) != len(node.value):
-            raise yaml.YAMLError("重复字段")
-        return mapping
+
+def _unique_loader():
+    class UniqueLoader(yaml.SafeLoader):
+        def construct_object(self, node, deep=False):
+            try:
+                return super().construct_object(node, deep)
+            except (ValueError, TypeError, LookupError, AttributeError, OverflowError):
+                # 标量转换异常可能包含原值，只保留出错节点的位置。
+                raise yaml.MarkedYAMLError(problem_mark=node.start_mark) from None
+
+        def construct_mapping(self, node, deep=False):
+            mapping = super().construct_mapping(node, deep)
+            if len(mapping) != len(node.value):
+                raise yaml.YAMLError("重复字段")
+            return mapping
+
+    return UniqueLoader
 
 
 def read_mapping(text, label, line_offset=0):
+    _require_yaml(label)
     try:
-        data = yaml.load(text, Loader=UniqueLoader)
+        data = yaml.load(text, Loader=_unique_loader())
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
         location = f"第 {mark.line + 1 + line_offset} 行" if mark else ""
@@ -109,8 +128,37 @@ def load_config(path):
     return config
 
 
+def _match_segments(parts, pattern_parts):
+    memo = {}
+
+    def dp(i, j):
+        key = (i, j)
+        if key in memo:
+            return memo[key]
+        if j == len(pattern_parts):
+            result = i == len(parts)
+        elif pattern_parts[j] == "**":
+            if j == len(pattern_parts) - 1:
+                result = i < len(parts)
+            else:
+                result = any(dp(k, j + 1) for k in range(i, len(parts) + 1))
+        elif i == len(parts):
+            result = False
+        else:
+            result = fnmatchcase(parts[i], pattern_parts[j]) and dp(i + 1, j + 1)
+        memo[key] = result
+        return result
+
+    return dp(0, 0)
+
+
 def matches(path, patterns):
-    return any(path.full_match(pattern, case_sensitive=True) for pattern in patterns)
+    if hasattr(path, "full_match"):
+        return any(path.full_match(pattern, case_sensitive=True) for pattern in patterns)
+    parts = PurePosixPath(path.as_posix()).parts
+    return any(
+        _match_segments(parts, PurePosixPath(pattern).parts) for pattern in patterns
+    )
 
 
 def walk_error(error):
@@ -125,14 +173,14 @@ def documents(root, config):
     # 只进入可能包含匹配文件的父目录。末尾的 ** 还覆盖任意深度的子目录。
     include_dirs = []
     for pattern in map(Path, included):
-        include_dirs.extend(pattern.parents[:-1])
+        include_dirs.extend(list(pattern.parents)[:-1])
         if pattern.name == "**":
             include_dirs.append(pattern)
     # 只有明确覆盖整棵子树的模式才能剪枝，docs/* 仍须遍历 docs/sub。
     skip_dirs = [".tmp/agents"]
     skip_dirs.extend(p.removesuffix("/**") for p in excluded if p.endswith("/**"))
-    for directory, dirs, files in root.walk(on_error=walk_error):
-        base = directory.relative_to(root)
+    for directory, dirs, files in os.walk(root, onerror=walk_error):
+        base = Path(directory).relative_to(root)
         dirs[:] = [
             d
             for d in dirs
@@ -151,6 +199,21 @@ def documents(root, config):
                 yield path
 
 
+def _looks_like_yaml_mapping(header_lines):
+    has_key = False
+    for line in header_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if line[0] in (" ", "\t"):
+            continue
+        if re.match(r"^[A-Za-z0-9_.-]+[ \t]*:", line):
+            has_key = True
+        else:
+            return False
+    return has_key
+
+
 def split_header(lines, required):
     if lines and lines[0].rstrip() == "---":
         for i in range(1, len(lines)):
@@ -158,10 +221,14 @@ def split_header(lines, required):
                 header = "\n".join(lines[1:i])
                 if not required:
                     # 普通分隔线之间也可能包含正文链接。
-                    try:
-                        read_mapping(header, "Frontmatter")
-                    except (TypeError, ValueError):
-                        break
+                    if yaml is None:
+                        if not _looks_like_yaml_mapping(lines[1:i]):
+                            break
+                    else:
+                        try:
+                            read_mapping(header, "Frontmatter")
+                        except (TypeError, ValueError):
+                            break
                 return header, lines[i + 1 :]
     return None, lines
 
@@ -229,16 +296,219 @@ def slugify_heading(title):
     return re.sub(r"\s+", "-", slug)
 
 
-def heading_slugs(markdown, lines):
-    tokens = markdown.parse("\n".join(lines))
+def _normalize_ref_label(label):
+    return re.sub(r"\s+", " ", label.strip()).lower()
+
+
+def _parse_stdlib_blocks(lines):
+    """无 markdown-it-py 时的标准库 CommonMark 子集解析（支持围栏/缩进代码块、标题和引用定义）。"""
+    headings = []
+    blocks = []
+    refs = {}
+    fence_char = None
+    fence_len = 0
+    para_start = None
+    para_lines = []
+
+    def flush_paragraph():
+        nonlocal para_start, para_lines
+        if para_lines:
+            blocks.append((para_start, "\n".join(para_lines)))
+            para_start = None
+            para_lines = []
+
+    for idx, line in enumerate(lines):
+        if fence_char is not None:
+            close = re.match(
+                rf"^[ ]{{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$", line
+            )
+            if close:
+                fence_char = None
+                fence_len = 0
+            continue
+
+        fence = re.match(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence and (fence.group(1)[0] == "~" or "`" not in fence.group(2)):
+            flush_paragraph()
+            fence_char = fence.group(1)[0]
+            fence_len = len(fence.group(1))
+            continue
+
+        if not line.strip():
+            flush_paragraph()
+            continue
+
+        if not para_lines and (line.startswith("    ") or line.startswith("\t")):
+            continue
+
+        atx = re.match(r"^[ ]{0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$", line)
+        if atx:
+            flush_paragraph()
+            raw = (atx.group(2) or "").strip()
+            raw = re.sub(r"(?:^|[ \t])#+[ \t]*$", "", raw).strip()
+            headings.append(raw)
+            blocks.append((idx, raw))
+            continue
+
+        if para_lines and re.match(r"^[ ]{0,3}(=+|-+)[ \t]*$", line):
+            title = " ".join(part.strip() for part in para_lines)
+            headings.append(title)
+            blocks.append((para_start, "\n".join(para_lines)))
+            para_start = None
+            para_lines = []
+            continue
+
+        if not para_lines:
+            ref = re.match(
+                r"^[ ]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|([^\s]+))(?:\s+.*)?$",
+                line,
+            )
+            if ref:
+                label = _normalize_ref_label(ref.group(1))
+                dest = ref.group(2) if ref.group(2) is not None else ref.group(3)
+                refs.setdefault(label, dest)
+                continue
+
+        if not para_lines:
+            para_start = idx
+        para_lines.append(line)
+
+    flush_paragraph()
+    return headings, blocks, refs
+
+
+def _strip_stdlib_inline(text):
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\[[^\]]*\]", r"\1", text)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    return re.sub(r"[*_~]", "", text)
+
+
+def _scan_bracket_text(text, start):
+    """从 '[' 位置起扫描到匹配的 ']'，跳过行内代码与转义。"""
+    i = start + 1
+    depth = 1
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "`":
+            run = 1
+            while i + run < n and text[i + run] == "`":
+                run += 1
+            end = text.find("`" * run, i + run)
+            if end != -1:
+                i = end + run
+                continue
+            i += run
+            continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1 : i], i
+        i += 1
+    return None, start
+
+
+def _scan_inline_dest(text, start):
+    """从 '(' 位置解析行内链接目标与闭合 ')'。"""
+    n = len(text)
+    i = start + 1
+    while i < n and text[i] in " \t\n\r":
+        i += 1
+    if i >= n:
+        return None, start
+    if text[i] == ")":
+        return "", i
+    if text[i] == "<":
+        end = text.find(">", i + 1)
+        if end == -1:
+            return None, start
+        dest = text[i + 1 : end]
+        j = end + 1
+        while j < n and text[j] != ")":
+            j += 1
+        return (dest, j) if j < n else (None, start)
+    dest_start = i
+    parens = 0
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch in " \t\n\r":
+            break
+        if ch == "(":
+            parens += 1
+        elif ch == ")":
+            if parens == 0:
+                return text[dest_start:i], i
+            parens -= 1
+        i += 1
+    dest = text[dest_start:i]
+    while i < n and text[i] != ")":
+        if text[i] == "\\" and i + 1 < n:
+            i += 2
+            continue
+        i += 1
+    return (dest, i) if i < n else (None, start)
+
+
+def _iter_stdlib_links(text, refs):
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "`":
+            run = 1
+            while i + run < n and text[i + run] == "`":
+                run += 1
+            end = text.find("`" * run, i + run)
+            i = end + run if end != -1 else i + run
+            continue
+        is_image = ch == "!" and i + 1 < n and text[i + 1] == "["
+        if is_image or ch == "[":
+            bracket_pos = i + 1 if is_image else i
+            label, close_pos = _scan_bracket_text(text, bracket_pos)
+            if label is not None:
+                kind = "image" if is_image else "link_open"
+                nxt = close_pos + 1
+                if nxt < n and text[nxt] == "(":
+                    dest, end_pos = _scan_inline_dest(text, nxt)
+                    if dest is not None:
+                        yield kind, dest
+                        i = end_pos + 1
+                        continue
+                elif nxt < n and text[nxt] == "[":
+                    ref_label, ref_end = _scan_bracket_text(text, nxt)
+                    if ref_label is not None:
+                        key = _normalize_ref_label(ref_label or label)
+                        if key in refs:
+                            yield kind, refs[key]
+                            i = ref_end + 1
+                            continue
+                else:
+                    key = _normalize_ref_label(label)
+                    if key in refs:
+                        yield kind, refs[key]
+                        i = close_pos + 1
+                        continue
+        i += 1
+
+
+def _collect_slugs(titles):
     counts = {}
     slugs = set()
-    for i, token in enumerate(tokens):
-        if token.type != "heading_open":
-            continue
-        if i + 1 >= len(tokens) or tokens[i + 1].type != "inline":
-            continue
-        base = slugify_heading(inline_text(tokens[i + 1].children))
+    for title in titles:
+        base = slugify_heading(title)
         if not base:
             continue
         slug = base
@@ -249,24 +519,55 @@ def heading_slugs(markdown, lines):
     return slugs
 
 
+def heading_slugs(markdown, lines):
+    if markdown is None:
+        headings, _, _ = _parse_stdlib_blocks(lines)
+        return _collect_slugs(_strip_stdlib_inline(h) for h in headings)
+    tokens = markdown.parse("\n".join(lines))
+    titles = []
+    for i, token in enumerate(tokens):
+        if token.type != "heading_open":
+            continue
+        if i + 1 >= len(tokens) or tokens[i + 1].type != "inline":
+            continue
+        titles.append(inline_text(tokens[i + 1].children))
+    return _collect_slugs(titles)
+
+
+def _split_local_href(kind, href, line):
+    if not href:
+        return None
+    try:
+        url = urlsplit(href)
+    except ValueError:  # 外部 URL 的主机名格式错误也不属于本地检查。
+        return None
+    path = unquote(url.path)
+    fragment = unquote(url.fragment)
+    if not url.scheme and not url.netloc and not Path(path).anchor:
+        if path or (kind == "link_open" and fragment):
+            return kind, path, fragment, line
+    return None
+
+
 def relative_links(markdown, lines, offset):
+    if markdown is None:
+        _, blocks, refs = _parse_stdlib_blocks(lines)
+        for start_idx, block_text in blocks:
+            line = offset + start_idx + 1
+            for kind, href in _iter_stdlib_links(block_text, refs):
+                item = _split_local_href(kind, href, line)
+                if item is not None:
+                    yield item
+        return
     for block in markdown.parse("\n".join(lines)):
         for token in block.children or ():
             if token.type not in ("link_open", "image"):
                 continue
             href = token.attrGet("href" if token.type == "link_open" else "src")
-            if not href:
-                continue
-            try:
-                url = urlsplit(href)
-            except ValueError:  # 外部 URL 的主机名格式错误也不属于本地检查。
-                continue
-            path = unquote(url.path)
-            fragment = unquote(url.fragment)
             line = offset + (block.map[0] if block.map else 0) + 1
-            if not url.scheme and not url.netloc and not Path(path).anchor:
-                if path or (token.type == "link_open" and fragment):
-                    yield token.type, path, fragment, line
+            item = _split_local_href(token.type, href, line)
+            if item is not None:
+                yield item
 
 
 class PrivateLinkError(Exception):
@@ -341,7 +642,7 @@ def audit(project, config):
     entries = {}
     slug_cache = {}
     pending_anchors = []
-    markdown = MarkdownIt("commonmark")
+    markdown = MarkdownIt("commonmark") if MarkdownIt is not None else None
     errors = []
     notices = []
 

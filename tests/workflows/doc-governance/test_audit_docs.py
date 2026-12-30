@@ -626,6 +626,79 @@ class AuditTests(unittest.TestCase):
         self.assertIn("docs/guide.md#旧用法", issues)
         self.assertIn("escape.md", issues)
 
+    def test_zero_dependency_python_mode_for_links_and_anchors(self):
+        self.put(
+            "README.md",
+            """
+            ---
+            owner: team
+            ---
+
+            # 主页
+
+            [指南](docs/guide.md#基本用法)
+            [同页](#重复-1)
+            [引用][ref]
+            `[行内代码忽略](missing.md)`
+
+            [ref]: docs/guide.md#%E4%B8%AD%E6%96%87
+
+            ```md
+            # Not A Heading
+            [围栏忽略](missing.md)
+            ```
+
+                [缩进忽略](missing.md)
+
+            ## 重复
+            ## 重复
+            """,
+        )
+        self.put("docs/guide.md", "# 指南\n\n## 基本用法\n\n## 中文\n")
+        self.put("notes.md", "---\n\n[正文分隔线内断链](missing.md)\n\n---\n")
+        self.put(".tmp/agents/draft.md", "# Draft\n")
+
+        def run_python(python_exe, *args):
+            return subprocess.run(
+                [python_exe, "-B", str(SCRIPT), str(self.root), *args],
+                check=False,
+                cwd=self.root.parent,
+                capture_output=True,
+                text=True,
+            )
+
+        interpreters = [sys.executable]
+        if Path("/usr/bin/python3").exists():
+            interpreters.append("/usr/bin/python3")
+
+        for py in interpreters:
+            with self.subTest(python=py):
+                res = run_python(
+                    py, "--links", "--anchors", "--exclude", "notes.md"
+                )
+                self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+                self.assertNotIn("Traceback", res.stderr)
+
+                broken = run_python(py, "--links", "--anchors")
+                self.assertEqual(broken.returncode, 1, broken.stderr + broken.stdout)
+                self.assertIn("notes.md:3", broken.stderr)
+
+                self.config.write_text("links: true\n", encoding="utf-8")
+                no_yaml = run_python(py, "--config", str(self.config))
+                if no_yaml.returncode == 2:
+                    self.assertIn("PyYAML", no_yaml.stderr)
+                    self.assertNotIn("Traceback", no_yaml.stderr)
+
+        self.put("README.md", "[私有](.tmp/agents/draft.md) [断锚](docs/guide.md#不存在)")
+        for py in interpreters:
+            with self.subTest(private_and_anchor=py):
+                res = run_python(
+                    py, "--links", "--anchors", "--exclude", "notes.md"
+                )
+                self.assertEqual(res.returncode, 1, res.stderr + res.stdout)
+                self.assertIn("自留地", res.stderr)
+                self.assertIn("锚点不存在", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
