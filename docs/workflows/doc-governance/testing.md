@@ -164,4 +164,4 @@ python3 -B "$runner" review "$batch/retry" --baseline "$batch/orders"
 
 无法隔离上下文或关键场景未验证时，注明验收未完成。修复后换新会话和新目录复测受影响场景，保留首次失败与复测的区别。完成复核和接力后，清理本轮创建的临时目录，不提交样本或日志。
 
-需要比较不同客户端或历史版本时，再按[跨工具基准方案](../../../tests/workflows/doc-governance/benchmark-plan.md#试验执行方法)核实历史提交、客户端参数和权限。对照条件不具备时，单独报告受阻的组别。[历史评估](evaluation.md)只说明当时的版本和环境。
+需要比较不同客户端或历史版本时，再按[跨工具基准方案](../../../tests/workflows/doc-governance/benchmark-plan.md#试验执行方法)核实历史提交、客户端参数和权限。对照条件不具备时，单独报告受阻的组别。

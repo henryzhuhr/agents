@@ -10,7 +10,7 @@
 | --- | --- |
 | 新增功能该更新哪一页，何时需要单独成篇？ | [选择最小落点](../../../skills/workflows/doc-governance/references/governance.md#先找最小落点) |
 | 如何检查说明是否准确、链接是否有效？ | [只读审计](../../../skills/workflows/doc-governance/references/audit.md) |
-| 换人或跨设备接手时，还缺哪些资料？ | [独立接手检查](../../../skills/workflows/doc-governance/references/governance.md#独立接手检查) |
+| 换人或跨设备接手时，还缺哪些资料？ | [独立接手检查](../../../skills/workflows/doc-governance/references/handoff.md#独立接手检查) |
 
 ## 测试与验证
 
@@ -19,10 +19,9 @@
 - **局部复测**时，按[改动范围](testing.md#按改动选择验证范围)选场景。可参考[订单接口示例](testing.md#验证技能能否修正订单接口说明)复核实际交付，或运行[自动化测试](testing.md#运行自动化测试)检查工具。
 - [回归与演示用例](../../../tests/workflows/doc-governance/regression.md)提供场景清单、接力步骤和对照方法。需要比较不同客户端时，另见[跨工具基准方案](../../../tests/workflows/doc-governance/benchmark-plan.md)。
 
-## 设计与历史评估
+## 设计取舍
 
 - [设计取舍](design.md)解释哪些知识值得长期保留、如何区分私人草稿与团队交接资料，以及怎样处理契约分歧。
-- [历史评估](evaluation.md)记录特定版本的实测结果、已知限制和未验证范围。
 
 ## 可选：在项目 AGENTS.md 接入日常触发
 
